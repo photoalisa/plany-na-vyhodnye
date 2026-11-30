@@ -1,4 +1,4 @@
-"""Очистка текста, цена, пять быстрых фильтров и районы — без ИИ, детерминированно."""
+﻿"""Очистка текста, цена, пять быстрых фильтров и районы — без ИИ, детерминированно."""
 
 from __future__ import annotations
 
@@ -388,15 +388,31 @@ def parse_address(value: str) -> dict:
     return result
 
 
+def _street_looks_real(name: str) -> bool:
+    """Похоже ли это на название улицы, а не на кусок обычной фразы.
+
+    «Количество торговых мест ограничено» тоже начинается после «ул.», если
+    в тексте стоит «…на ул. Количество торговых мест…»: шаблон ловил фразу
+    целиком. Настоящее название — одно-три слова, каждое с заглавной.
+    """
+    words = [w for w in re.split(r"\s+", name.strip()) if w]
+    if not words or len(words) > 3:
+        return False
+    return all(w[:1].isupper() or w[:1].isdigit() for w in words)
+
+
 def find_address(text: str) -> str:
     """Первый похожий на адрес фрагмент: «ул. Октябрьская, 81»."""
     if not text:
         return ""
     for m in _RE_STREET.finditer(text):
-        street = _WS.sub(" ", m.group(1)).strip(" ,;.")
+        name = _WS.sub(" ", m.group(1)).strip(" ,;.")
         house = _RE_HOUSE.match(text[m.end():m.end() + 14])
-        if house:
-            street = f"{street}, {house.group(1)}"
+        # Номер дома делает кандидата адресом; без номера верим только
+        # названию из одного-трёх слов с заглавных букв.
+        if not house and not _street_looks_real(name):
+            continue
+        street = f"{name}, {house.group(1)}" if house else name
         if len(street) >= 8:
             return street
 
@@ -443,6 +459,9 @@ _VENUE_TYPES: tuple[tuple[str, str], ...] = (
     (r"клуб\w*", "Клуб"),
     (r"театр\w*", "Театр"),
     (r"школ\w*", "Школа"),
+    (r"парк\w*-?отел\w*", "Парк-отель"),
+    (r"экопарк\w*", "Экопарк"),
+    (r"парк\w*", "Парк"),
 )
 _VENUE_TYPE_RE = "|".join(pattern for pattern, _ in _VENUE_TYPES)
 
@@ -472,13 +491,37 @@ def _venue_kind(matched: str) -> str:
     return ""
 
 
+# Заголовки блоков, после которых начинаются чужие события. На странице НаДвижа
+# внизу идут «Вам может понравиться» с другими площадками, и поиск по всему
+# тексту приносил оттуда «ТРЦ «Аура»» чужому событию.
+_VENUE_STOP = (
+    "Вам может понравиться",
+    "Вам может",
+    "Похожие события",
+    "Другие события",
+    "Читайте также",
+    "Смотрите также",
+    "Все события",
+)
+
+
+def _cut_recommendations(blob: str) -> str:
+    """Обрезает текст перед блоком чужих событий."""
+    cut = len(blob)
+    for marker in _VENUE_STOP:
+        pos = blob.find(marker)
+        if pos != -1:
+            cut = min(cut, pos)
+    return blob[:cut]
+
+
 def find_venue_name(*texts: str) -> str:
     """Название площадки из текста анонса, если его нет в полях карточки.
 
     НаДвиж в листинге отдаёт только адрес, а площадка упомянута в описании:
     «состоится в ДК «Прогресс»». Возвращает «ДК «Прогресс»» или пустую строку.
     """
-    blob = " ".join(t for t in texts if t)
+    blob = _cut_recommendations(" ".join(t for t in texts if t))
     if not blob:
         return ""
     for regex in (_RE_VENUE_QUOTED, _RE_VENUE_PLAIN):
@@ -856,6 +899,29 @@ def has_free_condition(value: str) -> bool:
 def has_paid_entry(*values: str) -> bool:
     """В тексте написано «вход платный» или «по билетам»."""
     return any(_PAID_ENTRY.search(v or "") for v in values)
+
+
+# Дом культуры приходит из разных источников по-разному: «ДК «Прогресс»»,
+# «Дворец культуры «Прогресс»», «Дом культуры «Прогресс»». На сайте это должна
+# быть одна площадка, иначе фильтр и группировка видят три разных места.
+_RE_PALACE_OF_CULTURE = re.compile(
+    r"^(?:дворец|дом)\s+культур\w*\s+(?P<tail>«[^»]{1,60}»)$", re.IGNORECASE
+)
+
+
+def canonical_venue(value: str) -> str:
+    """Единое написание площадки: «Дворец культуры «X»» → «ДК «X»»."""
+    value = _WS.sub(" ", (value or "").strip())
+    if not value:
+        return ""
+    match = _RE_PALACE_OF_CULTURE.match(value)
+    if match:
+        return f"ДК {match.group('tail')}"
+    # «Центр культуры ЦК19» и «Центр культуры «ЦК19»» — одна площадка.
+    low = value.lower()
+    if low in {"центр культуры цк19", "центр культуры «цк19»", "цк19"}:
+        return "Центр культуры «ЦК19»"
+    return value
 
 
 def _paid_label(value: str) -> str:
