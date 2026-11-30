@@ -1,4 +1,4 @@
-"""НаДвиж (nadvizh.ru) — городская афиша. Карточки .single_events."""
+﻿"""НаДвиж (nadvizh.ru) — городская афиша. Карточки .single_events."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def _enrich(ev: dict) -> dict:
     # Площадки нет и в справочнике: значит название есть только в описании.
     # Берём его из текста страницы, а не из листинга, где стоит один адрес.
     if not (ev.get("venue") or "").strip():
-        named = text.find_venue_name(page_text, ev["text_raw"], ev["title"])
+        named = text.find_venue_name(ev["text_raw"], page_text, ev["title"])
         if named:
             ev["venue"] = named
             ev["address"] = ev.get("address") or address
