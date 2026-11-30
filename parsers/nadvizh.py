@@ -12,11 +12,11 @@ BASE = "https://nadvizh.ru"
 MAX_PAGES = 3
 
 
-def _detail(url: str) -> tuple[str, str, str]:
-    """(описание, адрес площадки, полноразмерная афиша)."""
+def _detail(url: str) -> tuple[str, str, str, str]:
+    """(описание, адрес площадки, полноразмерная афиша, весь текст страницы)."""
     html = http.get_text(url, ttl=24 * 3600)
     if not html:
-        return "", "", ""
+        return "", "", "", ""
     soup = bs4.BeautifulSoup(html, "html.parser")
 
     # В листинге НаДвиж отдаёт миниатюры `_thumb`: источник уже кадрирует их
@@ -37,12 +37,16 @@ def _detail(url: str) -> tuple[str, str, str]:
     page_text = soup.get_text(" ", strip=True)
     address = text.find_address(page_text)
     if not container:
-        return "", address, image
+        return "", address, image, page_text
+    # Первый абзац идёт в карточку, весь текст нужен для площадки: НаДвиж
+    # пишет её в первом абзаце страницы («состоится в ДК «Прогресс»»), а не
+    # в листинге, где есть только адрес.
+    full_text = text.clean(container.get_text(" ", strip=True))
     for p in container.find_all("p"):
         value = text.clean(p.get_text(" ", strip=True))
         if len(value) > 60 and not text.is_boilerplate(value):
-            return value, address, image
-    return "", address, image
+            return value, address, image, full_text
+    return "", address, image, full_text
 
 
 def _enrich(ev: dict) -> dict:
@@ -51,7 +55,7 @@ def _enrich(ev: dict) -> dict:
     В карточке НаДвижа место есть не всегда: у части событий вторая строка
     .location пустая, и тогда площадку приходится искать на самой странице.
     """
-    description, address, image = _detail(ev["source_url"])
+    description, address, image, page_text = _detail(ev["source_url"])
     ev["text_raw"] = description or ev["title"]
 
     if image and "_thumb" in (ev.get("image_url") or ""):
@@ -78,6 +82,17 @@ def _enrich(ev: dict) -> dict:
         if known:
             ev["venue"] = known.get("venue") or ""
             ev["district"] = ev.get("district") or known.get("district") or ""
+
+    # Площадки нет и в справочнике: значит название есть только в описании.
+    # Берём его из текста страницы, а не из листинга, где стоит один адрес.
+    if not (ev.get("venue") or "").strip():
+        named = text.find_venue_name(page_text, ev["text_raw"], ev["title"])
+        if named:
+            ev["venue"] = named
+            ev["address"] = ev.get("address") or address
+            ev["district"] = ev.get("district") or text.guess_district(
+                ev.get("address", ""), ev.get("tags", "")
+            )
     return ev
 
 
