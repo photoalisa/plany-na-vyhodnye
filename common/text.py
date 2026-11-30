@@ -23,8 +23,31 @@ _BOILERPLATE = (
 _PRICE_RE = re.compile(
     r"(\d[\d\s]{0,6})\s*(?:₽|руб\.?|рублей|р\.)\s*(?:/|в|руб)?", re.IGNORECASE
 )
+# Формулировка цены целиком: «300/400 руб.», «от 500 ₽», «600–1000 ₽».
+_PRICE_PHRASE = re.compile(
+    r"(?:от\s+)?\d[\d\s]{0,6}(?:\s*[/–—-]\s*\d[\d\s]{0,6})*\s*(?:₽|руб\.?|рублей|р\.)?",
+    re.IGNORECASE,
+)
 _FREE_RE = re.compile(
     r"(бесплатн|вход\s+свободн|свободный\s+вход|0\s*(?:₽|руб)|without\s+charge|free\s+entry)",
+    re.IGNORECASE,
+)
+# «Бесплатно» бывает не для всех: школьникам, пенсионерам, по Пушкинской карте.
+# Такое событие платное для обычного посетителя, и в подборку «Бесплатно»
+# попадать не должно: человек придёт и увидит кассу.
+_FREE_CONDITION = re.compile(
+    r"(для\s+(?:школьник|студент|пенсионер|дет|взросл|многодетн|инвалид|ветеран|льгот|"
+    r"член|обладател|держател)|"
+    r"по\s+пушкинск|пушкинской\s+карте|льготн|по\s+предъявлен|"
+    r"при\s+предъявлен|категор|кроме|только\s+для)",
+    re.IGNORECASE,
+)
+# «Вход платный, экскурсионное обслуживание — бесплатно»: слово «бесплатно»
+# относится к услуге, а не ко входу. Без этой проверки цена становилась
+# «Бесплатно», и событие попадало в бесплатную подборку.
+# «бесплатный вход» исключено: «бес» перед «платный» даёт ложное совпадение.
+_PAID_ENTRY = re.compile(
+    r"(?<!бес)(?:вход\s+платн\w*|платн\w*\s+вход|вход\s+по\s+билет\w+|по\s+билет\w+)",
     re.IGNORECASE,
 )
 # Точка после сокращения — не конец предложения: «по адресу ул. Василия
@@ -400,6 +423,74 @@ def recognize_venue(*texts: str) -> dict:
     return {}
 
 
+# Типы площадок, после которых в анонсах стоит название. Нужны, чтобы отличить
+# «ДК «Прогресс»» от «фестиваль «ДРУЖБА»»: без списка типов любая кавычка в
+# тексте выглядит как площадка.
+_VENUE_TYPES: tuple[tuple[str, str], ...] = (
+    (r"дк", "ДК"),
+    (r"дом\w*\s+культур\w*", "Дом культуры"),
+    (r"дворец\w*\s+культур\w*", "Дворец культуры"),
+    (r"трц", "ТРЦ"),
+    (r"тц", "ТЦ"),
+    (r"кц", "КЦ"),
+    (r"центр\w*\s+культур\w*", "Центр культуры"),
+    (r"культурн\w*\s+центр\w*", "Культурный центр"),
+    (r"молод[её]жн\w*\s+центр\w*", "Молодёжный центр"),
+    (r"арт-пространств\w*", "Арт-пространство"),
+    (r"библиотек\w*", "Библиотека"),
+    (r"музе\w*", "Музей"),
+    (r"галере\w*", "Галерея"),
+    (r"клуб\w*", "Клуб"),
+    (r"театр\w*", "Театр"),
+    (r"школ\w*", "Школа"),
+)
+_VENUE_TYPE_RE = "|".join(pattern for pattern, _ in _VENUE_TYPES)
+
+# «в ДК «Прогресс»», «в галерее современного искусства «КАПУСТАКОР»».
+_RE_VENUE_QUOTED = re.compile(
+    r"(?P<type>" + _VENUE_TYPE_RE + r")"
+    r"(?:\s+(?:современного\s+искусства|искусств|науки|"
+    r"им\.\s*[А-ЯЁ][\w.\-]*(?:\s+[А-ЯЁ][\w.\-]*)?))?"
+    r"\s*[«\"](?P<name>[^»\"]{2,45})[»\"]",
+    re.IGNORECASE,
+)
+
+# «в Центре культуры ЦК19»: название без кавычек, но с цифрами или капсом.
+_RE_VENUE_PLAIN = re.compile(
+    r"(?P<type>" + _VENUE_TYPE_RE + r")\s+"
+    r"(?P<name>[А-ЯЁA-Z][\w\-]*\d[\w\-]*|[А-ЯЁA-Z]{3,})",
+    re.IGNORECASE,
+)
+
+
+def _venue_kind(matched: str) -> str:
+    """«галерее» → «Галерея». Пустая строка, если тип не опознан."""
+    low = matched.lower().replace("ё", "е")
+    for pattern, title in _VENUE_TYPES:
+        if re.fullmatch(pattern.replace("[её]", "е"), low):
+            return title
+    return ""
+
+
+def find_venue_name(*texts: str) -> str:
+    """Название площадки из текста анонса, если его нет в полях карточки.
+
+    НаДвиж в листинге отдаёт только адрес, а площадка упомянута в описании:
+    «состоится в ДК «Прогресс»». Возвращает «ДК «Прогресс»» или пустую строку.
+    """
+    blob = " ".join(t for t in texts if t)
+    if not blob:
+        return ""
+    for regex in (_RE_VENUE_QUOTED, _RE_VENUE_PLAIN):
+        for m in regex.finditer(blob):
+            kind = _venue_kind(m.group("type"))
+            if not kind:
+                continue
+            name = _WS.sub(" ", m.group("name")).strip(" .,;:")
+            if not name:
+                continue
+            return f"{kind} «{name}»"
+    return ""
 
 
 def clean_title(value: str) -> str:
@@ -731,44 +822,98 @@ def parse_price(*texts: str) -> tuple[str, bool]:
     blob = " ".join(t for t in texts if t)
     if not blob:
         return "", False
-    m = _PRICE_RE.search(blob)
-    if m:
-        amount = _WS.sub(" ", m.group(0)).strip()
-        if len(amount) > 32:
-            amount = amount[:32]
-        return amount, False
+    phrase = _PRICE_PHRASE.search(blob)
+    if phrase:
+        # Берём формулировку целиком: «300/400 руб.», «от 500 ₽»,
+        # «600–1000 ₽». Раньше возвращался первый кусок, и в карточке
+        # оставалось «300 ₽» вместо диапазона.
+        amount = _WS.sub(" ", phrase.group(0)).strip(" ,;")
+        return amount[:34], False
+    if _PAID_ENTRY.search(blob):
+        # Платный вход без суммы: «Вход платный, экскурсия бесплатна».
+        # Денег в тексте нет, но бесплатным событие не становится.
+        paid = _WS.sub(" ", _PAID_ENTRY.search(blob).group(0)).strip(" ,;.")
+        return _paid_label(paid), False
     if _FREE_RE.search(blob):
+        # «Бесплатно для пенсионеров» платно для остальных: под фильтр не идёт,
+        # а формулировка остаётся в карточке, чтобы человек видел условие.
+        if _FREE_CONDITION.search(blob):
+            return _free_fragment(blob), False
         return "Бесплатно", True
+    # «Вход по регистрации» без цены: пустая ячейка врёт, что данных нет.
+    if re.search(r"регистрац", blob, re.IGNORECASE):
+        return "по регистрации", False
+    if re.search(r"запис[ьи]|брони", blob, re.IGNORECASE):
+        return "по записи", False
     return "", False
+
+
+def has_free_condition(value: str) -> bool:
+    """Бесплатно только для части посетителей: школьникам, по карте, льготникам."""
+    return bool(_FREE_CONDITION.search(value or ""))
+
+
+def has_paid_entry(*values: str) -> bool:
+    """В тексте написано «вход платный» или «по билетам»."""
+    return any(_PAID_ENTRY.search(v or "") for v in values)
+
+
+def _paid_label(value: str) -> str:
+    """«вход платный» → «Вход платный»."""
+    value = _WS.sub(" ", (value or "")).strip(" ,;.")
+    return value[:34].capitalize() if value else ""
+
+
+def _free_fragment(blob: str) -> str:
+    """Кусок текста с условием: «бесплатно для школьников, взрослым 300 ₽»."""
+    found = _FREE_RE.search(blob)
+    if not found:
+        return ""
+    start = max(0, found.start())
+    tail = blob[start:start + 90]
+    tail = re.split(r"[.;!?]\s|,\s*(?:а|но|взросл|остальн)", tail, maxsplit=1)[0]
+    value = _WS.sub(" ", tail).strip(" ,;:-")
+    if len(value) < 8 or not _FREE_CONDITION.search(value):
+        # В куске нет условия («бесплатный» без пояснения): в карточке нужна
+        # честная формулировка, а не одно слово.
+        return "Бесплатно по условиям"
+    value = value[:70].strip(" ,;:-")
+    return value[:1].upper() + value[1:]
 
 
 _RE_MONEY = re.compile(r"\d[\d\s]*")
 
 
 def price_label(value: str) -> str:
-    """Единый вид цены: минимальная сумма и «от».
+    """Цена в формулировке источника: «300/400 ₽», «от 500 ₽», «600–1000 ₽».
 
-    Источники пишут по-разному — «300/400 руб.» (полный и льготный),
-    «600–1000 ₽», «500 р.». В карточке нужна одна цифра, ниже которой
-    билет не найти, поэтому берём минимум и ставим «от».
+    Раньше сводили к минимальной сумме и писали «от N ₽»: из карточки
+    пропадал диапазон и льготная цена, хотя именно по ним человек решает.
+    Теперь формулировка сохраняется, приводятся только валюта и пробелы.
     """
-    text = (value or "").strip()
+    text = _WS.sub(" ", (value or "").strip())
     if not text:
         return ""
-
-    amounts = []
-    for chunk in _RE_MONEY.findall(text):
-        digits = re.sub(r"\D", "", chunk)
-        if digits:
-            amounts.append(int(digits))
-    amounts = [n for n in amounts if n > 0]
-    if amounts:
-        low = min(amounts)
-        return f"от {low:,} ₽".replace(",", " ")
-    # «Бесплатно» проверяем только когда цифр нет: «бесплатно для школьников,
-    # взрослым 300 р.» — событие платное, цена важнее слова.
-    if _FREE_RE.search(text):
-        return "Бесплатно"
+    if not re.search(r"\d", text):
+        paid = _PAID_ENTRY.search(text)
+        if paid:
+            # «Вход платный» без суммы точнее, чем «Бесплатно» из соседней
+            # фразы про бесплатную экскурсию.
+            return _paid_label(paid.group(0))
+        if _FREE_RE.search(text):
+            return _free_fragment(text) if _FREE_CONDITION.search(text) else "Бесплатно"
+        # «Вход по регистрации» и «по записи» — не пустая цена: без этого
+        # в карточке оставалось пустое место, и было непонятно, как попасть.
+        if re.search(r"регистрац|запис[ьи]|брони", text, re.IGNORECASE):
+            return "по регистрации" if re.search(r"регистрац", text, re.IGNORECASE) else "по записи"
+        return text
+    text = re.sub(r"\s*(?:руб\.?|рублей|₽|р\.)(?=[\s,;)]|$)", " ₽", text, flags=re.IGNORECASE)
+    text = text.replace("₽.", "₽")
+    text = re.sub(r"\s*/\s*", " / ", text)
+    text = re.sub(r"\s*[-–—]\s*(?=\d)", "–", text)
+    text = _WS.sub(" ", text).strip(" ,;")
+    if len(text) > 34:
+        text = text[:34].rstrip(" ,;–-/") + "…"
     return text
 
 
