@@ -540,6 +540,37 @@ class SheetStore:
         source_idx = COLUMNS.index("source")
         letter = _col_letter(status_idx + 1)
 
+        # Сколько событий каждый источник дал сейчас и сколько его строк живёт
+        # в таблице. Если источник внезапно отдал вдвое меньше, это скорее
+        # неполная страница или таймаут, чем «события закончились»: снимать
+        # всё разом нельзя, иначе пропавшие выставки уходят в архив.
+        current_by_source: dict[str, int] = {}
+        for ev in events:
+            name = ev.get("source", "")
+            current_by_source[name] = current_by_source.get(name, 0) + 1
+
+        active_by_source: dict[str, int] = {}
+        for row in self.rows[1:]:
+            if not row or not row[0].strip():
+                continue
+            src = (row[source_idx] if len(row) > source_idx else "").strip()
+            status = (row[status_idx] if len(row) > status_idx else "").strip()
+            if status in ("archived", "cancelled", "rescheduled"):
+                continue
+            active_by_source[src] = active_by_source.get(src, 0) + 1
+
+        skipped_sources: set[str] = set()
+        for src, was in active_by_source.items():
+            now = current_by_source.get(src, 0)
+            if sources is not None and src not in sources:
+                continue
+            if was >= 3 and now < was * 0.6:
+                skipped_sources.add(src)
+                print(
+                    f"[!] {src}: собрано {now} из {was} активных строк — "
+                    f"снятие с публикации пропущено, проверьте источник"
+                )
+
         updates: list[tuple[str, list]] = []
         for idx, row in enumerate(self.rows[1:], start=2):
             if not row or not row[0].strip():
@@ -548,6 +579,8 @@ class SheetStore:
                 continue
             src = (row[source_idx] if len(row) > source_idx else "").strip()
             if sources is not None and src not in sources:
+                continue
+            if src in skipped_sources:
                 continue
             status = (row[status_idx] if len(row) > status_idx else "").strip()
             if status in ("archived", "cancelled", "rescheduled"):
