@@ -88,9 +88,9 @@ def check() -> int:
     assert tour["venue"] == "Музей на набережной", tour["venue"]
     assert tour["address"] == "Обская, 4", tour["address"]
     assert tour["age"] == "6+", tour["age"]
-    # «Вход платный» без суммы в карточку не пишется (см. model.make_event):
-    # пустая цена честнее фразы, из которой неясна стоимость.
-    assert tour["price_text"] == "", tour["price_text"]
+    # «Вход платный» без суммы превращается в общую фразу: в карточке не должно
+    # быть пустого места, но и выдуманной суммы быть не может.
+    assert tour["price_text"] == "Уточняйте на сайте", tour["price_text"]
     # «экскурсионное обслуживание — бесплатно» не делает платное событие бесплатным
     assert not tour["is_free"], tour["price_text"]
     assert not open_day["is_free"], open_day["price_text"]
