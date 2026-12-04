@@ -290,6 +290,23 @@ def check_data(header: list[str], rows: list[dict], label: str) -> None:
     else:
         ok("все ссылки на разрешённых доменах")
 
+    # Цена в таблице живёт в трёх видах: сумма с ₽, «Бесплатно» и
+    # «Уточняйте на сайте». Голые числа и обрывки текста — ошибка: раньше
+    # в карточках оказывались годы, юбилеи и телефоны.
+    price_bad = []
+    for row in rows:
+        if (row.get("status") or "").strip() != "active":
+            continue
+        value = (row.get("price_text") or "").strip()
+        if not value or value in {"Бесплатно", "Уточняйте на сайте"} or "₽" in value:
+            continue
+        price_bad.append((value, (row.get("title") or "")[:40]))
+    if price_bad:
+        sample = price_bad[0]
+        fail(f"цена не в формате: {len(price_bad)} — например {sample[0]!r} у «{sample[1]}»")
+    else:
+        ok("цена в формате: суммы с ₽, «Бесплатно» или «Уточняйте на сайте»")
+
     shared = [(url, count) for url, count in
               Counter((row.get("source_url") or "").strip() for row in rows
                       if (row.get("source_url") or "").strip()).items() if count > 1]
