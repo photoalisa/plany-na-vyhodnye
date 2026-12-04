@@ -4,8 +4,8 @@
 где даты и время стоят в разметке, а не в карточках. Поэтому разбираем блок
 по датам, а внутри даты — по времени начала.
 
-Выставки музея не берём: у них указана только дата открытия (иногда 2022 год),
-конца экспозиции нет, и на «эти выходные» они не отвечают.
+Выставки берём отдельной страницей: у них нет даты конца, поэтому они идут
+как постоянные экспозиции (kind=permanent), а не как события на выходные.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ import bs4
 from common import dates, http, text
 
 AFISHA = "https://nsk.sibro.ru/afisha/"
+EXHIBITIONS = "https://nsk.sibro.ru/exhibition/list.php"
+BASE = "https://nsk.sibro.ru"
 
 MONTHS = (
     "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря"
@@ -61,6 +63,73 @@ def _title(body: str) -> str:
     if len(part) > 120:
         part = part[:120].rsplit(" ", 1)[0] + "…"
     return part
+
+
+def _exhibitions() -> list[dict]:
+    """Выставки музея: даты конца на сайте нет, поэтому kind=permanent."""
+    html = http.get_text(EXHIBITIONS, ttl=3600)
+    if not html:
+        print("  [!] список выставок музея недоступен")
+        return []
+
+    soup = bs4.BeautifulSoup(html, "html.parser")
+    cards = soup.select("div.col-sm-6.border.p-3")
+    print(f"  карточек выставок: {len(cards)}")
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for card in cards:
+        link = card.select_one("table.polosa a.noline") or card.select_one("a.noline")
+        if not link:
+            continue
+        title = text.clean(link.get_text(" ", strip=True))
+        if not title or title in seen:
+            continue
+
+        body = text.clean(card.get_text(" ", strip=True))
+        if "Работает в Новосибирске" not in body:
+            continue
+
+        href = (link.get("href") or "").strip()
+        source_url = href if href.startswith("http") else BASE + href
+
+        desc = body.split(title, 1)[-1]
+        desc = desc.split("подробнее")[0]
+        desc = text.clean(desc).strip(" »")
+        if len(desc) < 20:
+            desc = f"{title} — выставка Музея Н.К. Рериха в Новосибирске."
+
+        image_url = ""
+        img = card.select_one("img.preview_picture_shadow")
+        if img:
+            src = (img.get("src") or "").strip()
+            if src:
+                image_url = src if src.startswith("http") else BASE + src
+
+        seen.add(title)
+        details = (
+            "Вторник — выходной. Часы работы: 11:00–18:00 с сентября по апрель, "
+            "11:00–19:00 с мая по август. В последнее воскресенье месяца выставочные "
+            "залы закрыты. Билет: 400 ₽, студенты и пенсионеры 200 ₽, школьники 100 ₽, "
+            "дошкольники бесплатно."
+        )
+        out.append({
+            "source": "Музей Рериха",
+            "title": title,
+            "date_raw": "постоянно",
+            "time_text": "11:00–18:00",
+            "source_url": source_url,
+            "image_url": image_url,
+            "text_raw": f"{desc} {details}",
+            "venue": "Музей Н.К. Рериха",
+            "address": "ул. Коммунистическая, 38",
+            "district": "Центральный",
+            "kind_hint": "permanent",
+            "tags": "выставки, живопись, музей",
+            "price_source": "400 / 200 / 100 ₽",
+            "is_free": False,
+        })
+    return out
 
 
 def fetch() -> list[dict]:
@@ -125,7 +194,11 @@ def fetch() -> list[dict]:
                 "district": "Центральный",
                 "kind_hint": "one_time" if time_text else "long_term",
                 "tags": "лекции, концерты, встречи",
-                "price_source": "Бесплатно" if free else "",
+                "price_source": "Бесплатно" if free else (
+                    "400 / 200 / 100 ₽"
+                    if re.search(r"музейным\s*бил", body.lower())
+                    else ""
+                ),
                 "is_free": free,
             })
-    return events
+    return events + _exhibitions()
