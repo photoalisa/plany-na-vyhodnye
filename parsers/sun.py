@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 
 import bs4
 
@@ -24,6 +25,10 @@ _MONTHS = {
 }
 _RE_RANGE = re.compile(r"от\s+(\d+)\s+до\s+(\d+)", re.IGNORECASE)
 _RE_ONE = re.compile(r"(\d+)\s*(?:руб|₽)", re.IGNORECASE)
+_RE_MONTH = re.compile(
+    r"январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр",
+    re.IGNORECASE,
+)
 
 
 def _price(value: str) -> tuple[str, bool]:
@@ -52,6 +57,21 @@ def _date(value: str) -> tuple[str, str]:
         d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
         return f"{y:04d}-{mo:02d}-{d:02d}", "long_term"
     return "постоянно", "permanent"
+
+
+_LABEL_MONTHS = (
+    ("январ", 1), ("феврал", 2), ("март", 3), ("апрел", 4), ("май", 5), ("мая", 5),
+    ("июн", 6), ("июл", 7), ("август", 8), ("сентябр", 9), ("октябр", 10),
+    ("ноябр", 11), ("декабр", 12),
+)
+
+
+def _label_month(value: str) -> int | None:
+    low = value.lower()
+    for key, num in _LABEL_MONTHS:
+        if key in low:
+            return num
+    return None
 
 
 def fetch() -> list[dict]:
@@ -83,6 +103,13 @@ def fetch() -> list[dict]:
         marks = [text.clean(s.get_text(" ", strip=True)) for s in card.select("span.block_afisha-text")]
         date_raw, kind = _date(marks[0]) if marks else ("постоянно", "permanent")
         category = marks[1] if len(marks) > 1 else ""
+
+        # Метка вида «МАРТ КВЕСТ» — прошлый сезон: даты нет, а месяц в подписи
+        # не текущий. Такую карточку в выпуск не берём; если месяц совпадает
+        # с текущим, оставляем как постоянное предложение.
+        labels = [n for n in (_label_month(m) for m in marks) if n]
+        if kind == "permanent" and labels and all(n != date.today().month for n in labels):
+            continue
 
         paragraphs = [text.clean(p.get_text(" ", strip=True)) for p in card.select("p.paragraph-text")]
         price_line = next((p for p in paragraphs if p.lower().startswith("стоимость")), "")
