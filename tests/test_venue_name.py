@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from common.text import find_venue_name  # noqa: E402
+from common.text import find_address, find_venue_name  # noqa: E402
 
 CASES = [
     (
@@ -54,7 +54,37 @@ CASES = [
         "Выставка «Времена года» открыта ежедневно, вход свободный.",
         "",
     ),
+    # Блок «Вам может понравиться» внизу страницы НаДвижа: чужое событие
+    # в ТРЦ «Аура» не должно становиться площадкой нашей ярмарки.
+    (
+        "Новогодняя ярмарка на площадке у зимнего катка в экопарке «Чкаловские дачи». "
+        "Вам может понравиться Выставка квартир и недвижимости в ТРЦ «Аура» 5 декабря",
+        "Экопарк «Чкаловские дачи»",
+    ),
+    (
+        "В парке-отеле «Хвоя» стартует зимний фестиваль с катком и ледяными скульптурами. "
+        "Вам может понравиться Выставка квартир в ТРЦ «Аура»",
+        "Парк-отель «Хвоя»",
+    ),
 ]
+
+ADDRESS_CASES = [
+    ("Новосибирск, Заельцовский район, ул. Свердлова, 13", "ул. Свердлова, 13"),
+    # Слова из фразы после «ул.» — не название улицы.
+    ("работать с начала декабря. ул. Количество торговых мест ограничено", ""),
+]
+
+
+def check_address() -> int:
+    errors = 0
+    for text, expected in ADDRESS_CASES:
+        got = find_address(text)
+        if got != expected:
+            errors += 1
+            print(f"ОШИБКА адреса: ожидали {expected!r}, получили {got!r}")
+        else:
+            print(f"ок адрес: {got!r}")
+    return errors
 
 
 def check() -> int:
@@ -67,7 +97,8 @@ def check() -> int:
         print(f"{mark}: ожидали {expected!r}, получили {got!r}")
         if got != expected and expected == "":
             print("  (ложное срабатывание на кавычках)")
-    print(f"итого: случаев {len(CASES)}, ошибок {errors}")
+    errors += check_address()
+    print(f"итого: случаев {len(CASES) + len(ADDRESS_CASES)}, ошибок {errors}")
     return 1 if errors else 0
 
 
