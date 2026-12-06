@@ -1,4 +1,4 @@
-﻿"""Сборка сайта «Планы на выходные | Новосибирск» без Node.js.
+"""Сборка сайта «Планы на выходные | Новосибирск» без Node.js.
 
 Читает таблицу событий (data/events.csv или out/nsk_weekend.csv) и собирает
 готовый статический сайт в dist/:
@@ -495,9 +495,11 @@ def chips_html(active: str = "", events: list[dict] | None = None,
 
 
 def day_chips_html() -> str:
-    # Кнопки — переключатели: повторное нажатие снимает день. Отдельного чипа
-    # «все выходные» нет: он обещал больше, чем показывал (прошедшее скрыто).
+    # Три состояния: «Оба дня» по умолчанию, «Суббота» и «Воскресенье».
+    # В воскресенье суббота уже прошла: остаётся один день, а «Оба дня»
+    # скрывается, иначе кнопка обещала бы то, чего в выдаче нет.
     return (
+        '<button class="chip" data-day="all" aria-pressed="true">Оба дня</button>'
         '<button class="chip" data-day="sat" aria-pressed="false">Суббота</button>'
         '<button class="chip" data-day="sun" aria-pressed="false">Воскресенье</button>'
     )
@@ -1236,7 +1238,9 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
                     "и прогулки. Адреса, ссылки на организаторов, есть бесплатные и для детей.",
         lead="Анонсы выставок, лекций, концертов и прогулок. Каждое событие ведёт на источник — там актуальная информация о мероприятии.",
         events=events, all_events=events, path="",
-        h1="Куда пойти на выходных",
+        # Дата в заголовке не должна разрываться по строке на телефоне:
+        # пробел перед месяцем неразрывный, после тире стоит склейка.
+        h1="Куда пойти на выходных, " + weekend_label().replace(" ", "\u00a0").replace("–", "–\u2060"),
         release=release,
     ))
 
@@ -1643,12 +1647,19 @@ function isSundayInNovosibirsk(){
 if (isSundayInNovosibirsk()){
   const satChip = dayChips.find(chip => chip.dataset.day === 'sat');
   if (satChip) satChip.hidden = true;
+  // Суббота прошла, значит и «Оба дня» обещало бы больше, чем есть.
+  const allChip = dayChips.find(chip => chip.dataset.day === 'all');
+  if (allChip) allChip.hidden = true;
   // В воскресенье субботние события уже прошли: показываем воскресенье.
   if (!day) day = 'sun';
   if (controlsEl) controlsEl.dataset.sunday = 'true';
 }
 function syncDayChips(){
-  dayChips.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.day === day)));
+  dayChips.forEach(c => {
+    const value = c.dataset.day;
+    const pressed = value === 'all' ? !day : value === day;
+    c.setAttribute('aria-pressed', String(pressed));
+  });
 }
 syncDayChips();
 
@@ -1787,7 +1798,13 @@ chips.forEach(chip => chip.addEventListener('click', (e) => {
 }));
 
 dayChips.forEach(chip => chip.addEventListener('click', () => {
-  day = day === chip.dataset.day ? '' : chip.dataset.day;
+  const value = chip.dataset.day;
+  if (value === 'all'){
+    day = '';
+  } else {
+    // Повторное нажатие на выбранный день возвращает «Оба дня».
+    day = day === value ? '' : value;
+  }
   syncDayChips();
   apply(true);
   track('day', day || 'both');
