@@ -25,12 +25,13 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from common import collect, sheets
+from common import collect, pricepage, sheets
 from common import review as review_store
 from common.closures import ClosureStore
 from common.hidden import HiddenStore
 from common.model import COLUMNS
-from config import CHECK_IMAGES, PARALLEL_SOURCES, SOURCES
+from config import (CHECK_IMAGES, ENRICH_PRICE_PAGES, PARALLEL_SOURCES,
+                    PRICE_PAGES_LIMIT, PRICE_PAGES_WORKERS, SOURCES)
 
 LOG_FILE = "run.log"
 LAST_IDS = Path("data/last_ids.json")
@@ -231,6 +232,8 @@ def parse_args(argv=None):
     parser.add_argument("--no-images", action="store_true", help="не проверять ссылки на афиши")
     parser.add_argument("--no-enrich", action="store_true",
                         help="не добирать описание и афишу с билетного сайта")
+    parser.add_argument("--no-price-pages", action="store_true",
+                        help="не добирать цену со страниц событий")
     parser.add_argument("--refresh", action="store_true", help="игнорировать кэш страниц")
     parser.add_argument("--limit", type=int, default=0, help="ограничить число событий (тест)")
     parser.add_argument("--date", metavar="YYYY-MM-DD", help="считать эту дату «сегодня» (тест)")
@@ -325,6 +328,19 @@ def main(argv=None) -> int:
             ev["_image_unchecked"] = True
     if args.limit:
         events = events[: args.limit]
+
+    # Цена есть не у всех: 85 карточек из 152 показывали «Уточняйте на сайте»,
+    # хотя сумма написана в тексте страницы события. Читаем только те
+    # страницы, где цены нет.
+    if ENRICH_PRICE_PAGES and not args.no_price_pages:
+        price_stats = pricepage.fill(
+            events, workers=PRICE_PAGES_WORKERS, limit=PRICE_PAGES_LIMIT
+        )
+        line = pricepage.summary(price_stats)
+        if line:
+            print(line)
+        for title, label, evidence in price_stats["samples"]:
+            logging.info("цена %s — %s (по: %s)", title, label, evidence)
 
     print()
     print(collect.summary(build))
