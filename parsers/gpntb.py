@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 import bs4
 
-from common import http, text
+from common import http, quality, text
 
 BASE = "https://afisha.gpntbsib.ru"
 LIST = f"{BASE}/api/events/list"
@@ -117,7 +117,7 @@ def fetch() -> list[dict]:
         seen.add(ev["source_url"])
         unique.append(ev)
     print(f"  к выходным: {len(unique)}")
-    return unique
+    return quality.check("ГПНТБ", unique)
 
 
 def unique_targets(events: list[dict]) -> list[dict]:

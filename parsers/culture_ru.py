@@ -24,6 +24,7 @@ import re
 import time
 
 from common import address as addr
+from common import quality
 from common import dates as dts
 
 BASE = "https://www.culture.ru"
@@ -314,7 +315,7 @@ def _fetch_playwright() -> list[dict]:
 def fetch() -> list[dict]:
     """Никогда не роняет общий прогон: нет браузера — источник просто пропущен."""
     try:
-        return _fetch_playwright()
+        return quality.check("Культура.РФ", _fetch_playwright())
     except Exception as exc:  # noqa: BLE001 — Playwright падает по-разному
         print(f"  culture.ru: источник пропущен ({type(exc).__name__}: {exc})")
-        return []
+        return quality.check("Культура.РФ", [])

@@ -7,7 +7,7 @@ from datetime import datetime
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://nebo-nsk.ru"
 AFISHA = f"{BASE}/afisha?date=all"
@@ -104,4 +104,4 @@ def fetch() -> list[dict]:
             "tags": "лекции, астрономия, экскурсии",
             "price_source": card.get_text(" ", strip=True)[:250],
         })
-    return events
+    return quality.check("Планетарий", events)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://mega.ru"
 URLS = [f"{BASE}/events/novosibirsk/", f"{BASE}/offers/novosibirsk/?category=events"]
@@ -106,4 +106,4 @@ def _first_date(blob: str) -> str:
 
 
 def fetch() -> list[dict]:
-    return _fetch_playwright()
+    return quality.check("МЕГА", _fetch_playwright())

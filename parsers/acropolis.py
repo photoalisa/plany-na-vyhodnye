@@ -16,7 +16,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://acropolis.org.ru"
 LIST = f"{BASE}/events/?city_ext=nsk"
@@ -155,4 +155,4 @@ def fetch() -> list[dict]:
         })
 
     print(f"  событий на выходные: {len(events)}")
-    return events
+    return quality.check("Акрополь", events)

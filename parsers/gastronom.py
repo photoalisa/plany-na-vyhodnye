@@ -16,7 +16,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://gastro-nsk.ru"
 LIST_URL = f"{BASE}/events/"
@@ -93,7 +93,7 @@ def fetch() -> list[dict]:
                 "district": DISTRICT,
                 "price_source": body[:300],
             })
-    return events
+    return quality.check("Гастрокорт", events)
 
 
 def _cards(page: str) -> list[dict]:

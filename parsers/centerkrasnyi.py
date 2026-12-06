@@ -21,7 +21,7 @@ from urllib.parse import urljoin
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://centerkrasnyi.orgs.biz"
 LIST = f"{BASE}/"
@@ -193,4 +193,4 @@ def fetch() -> list[dict]:
         })
 
     print(f"  на выходные: {len(events)}")
-    return events
+    return quality.check("АРТ-центр «Красный»", events)

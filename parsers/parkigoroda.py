@@ -13,7 +13,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://parkigoroda-nsk.ru"
 INDEX_URL = f"{BASE}/events2026"
@@ -155,4 +155,4 @@ def fetch(today=None) -> list[dict]:
         item = _event(card, today)
         if item:
             events.append(item)
-    return events
+    return quality.check("Парки", events)

@@ -11,7 +11,7 @@ import re
 
 import bs4
 
-from common import http, text
+from common import http, quality, text
 
 BASE = "https://xn----itbfjgahby7bf.xn--p1ai"
 PAGE = f"{BASE}/vystavka"
@@ -79,4 +79,4 @@ def fetch() -> list[dict]:
             "price_source": "350 ₽",
             "is_free": False,
         })
-    return events
+    return quality.check("Кукольная коллекция", events)

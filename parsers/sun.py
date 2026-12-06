@@ -12,7 +12,7 @@ from datetime import date
 
 import bs4
 
-from common import http, text
+from common import http, quality, text
 
 BASE = "https://museumofsun.ru"
 AFISHA = f"{BASE}/afisha/"
@@ -141,4 +141,4 @@ def fetch() -> list[dict]:
             "price_source": price_text,
             "is_free": is_free,
         })
-    return events
+    return quality.check("Музей Солнца", events)

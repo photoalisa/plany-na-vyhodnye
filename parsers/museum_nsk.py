@@ -18,7 +18,7 @@ from datetime import date
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://m-nsk.ru"
 LISTING = f"{BASE}/exibitions/vystavki-v-muzee"
@@ -186,4 +186,4 @@ def fetch() -> list[dict]:
         if item:
             events.append(item)
     print(f"  идут сейчас: {len(events)}")
-    return events
+    return quality.check("Музей Новосибирска", events)

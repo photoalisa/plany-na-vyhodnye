@@ -25,7 +25,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://sibirhokkaido.ru"
 LIST = f"{BASE}/events/list/"
@@ -198,4 +198,4 @@ def fetch(today: dates.date | None = None) -> list[dict]:
         })
 
     print(f"  событий: {len(events)}")
-    return events
+    return quality.check("Сибирь-Хоккайдо", events)

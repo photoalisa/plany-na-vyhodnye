@@ -20,7 +20,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://cc19.ru"
 SECTIONS = [
@@ -125,4 +125,4 @@ def fetch() -> list[dict]:
                 continue
             seen.add(ev["source_url"])
             events.append(ev)
-    return events
+    return quality.check("ЦК19", events)

@@ -12,7 +12,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://kapustacor.ru"
 _PAGE = f"{BASE}/"
@@ -112,4 +112,4 @@ def fetch() -> list[dict]:
             "tags": "выставки, современное искусство",
             "price_source": blob,
         })
-    return events
+    return quality.check("Капустакор", events)

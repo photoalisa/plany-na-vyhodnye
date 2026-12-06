@@ -11,7 +11,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://bashnya-site.ru"
 FEED_UID = "248935481171-296918835761"
@@ -84,7 +84,7 @@ def fetch() -> list[dict]:
             "tags": "встречи, лекции, красивые места",
             "price_source": body[:300],
         })
-    return events
+    return quality.check("Башня", events)
 
 
 def _page_text(url: str) -> str:

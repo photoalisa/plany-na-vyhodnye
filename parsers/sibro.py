@@ -14,7 +14,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, selectors, text
 
 AFISHA = "https://nsk.sibro.ru/afisha/"
 EXHIBITIONS = "https://nsk.sibro.ru/exhibition/list.php"
@@ -29,18 +29,35 @@ _RE_FREE = re.compile(r"вход\s+(свободный|бесплатный)|б�
 _RE_CLOSED = re.compile(r"музей\s+закрыт|залы\s+для\s+посещения\s+закрыты", re.IGNORECASE)
 
 
+def _find(lines: list[str], markers: tuple[str, ...], start_at: int = 0) -> tuple[int, str] | tuple[None, str]:
+    """Первая строка, где встретился один из маркеров, и сам маркер."""
+    for i in range(start_at, len(lines)):
+        low = lines[i].lower()
+        for marker in markers:
+            if marker in low:
+                return i, marker
+    return None, ""
+
+
 def _block(lines: list[str]) -> list[str]:
-    """Кусок страницы между «БЛИЖАЙШИЕ МЕРОПРИЯТИЯ И ДАТЫ» и «ТРАНСЛЯЦИИ»."""
-    start = end = None
-    for i, line in enumerate(lines):
-        low = line.lower()
-        if start is None and "ближайшие мероприятия" in low:
-            start = i
-        elif start is not None and low.startswith("трансляции"):
-            end = i
-            break
+    """Кусок страницы между «БЛИЖАЙШИЕ МЕРОПРИЯТИЯ И ДАТЫ» и «ТРАНСЛЯЦИИ».
+
+    Маркеры идут от точного к общему: если площадка перепишет заголовок, блок
+    всё равно найдётся, а отчёт качества покажет, что сработал запасной.
+    """
+    start, marker = _find(lines, ("ближайшие мероприятия",))
+    if start is None:
+        start, marker = _find(lines, ("мероприятия и даты", "афиша", "мероприятия"))
+        if start is not None:
+            selectors.FALLBACKS["начало афиши"] = f"ближайшие мероприятия -> {marker}"
     if start is None:
         return []
+
+    end, _ = _find(lines, ("трансляции",), start_at=start + 1)
+    if end is None:
+        end, marker = _find(lines, ("контакты", "как добраться", "билеты"), start_at=start + 1)
+        if end is not None:
+            selectors.FALLBACKS["конец афиши"] = f"трансляции -> {marker}"
     return lines[start + 1:end]
 
 
@@ -73,13 +90,26 @@ def _exhibitions() -> list[dict]:
         return []
 
     soup = bs4.BeautifulSoup(html, "html.parser")
-    cards = soup.select("div.col-sm-6.border.p-3")
-    print(f"  карточек выставок: {len(cards)}")
+    cards, card_sel = selectors.pick_all(
+        soup,
+        [
+            "div.col-sm-6.border.p-3",
+            "div.col-sm-6.border",
+            "div[class*=col-sm-6][class*=border]",
+            "div.card",
+        ],
+        label="карточки выставок",
+    )
+    print(f"  карточек выставок: {len(cards)} ({card_sel or 'селектор не сработал'})")
 
     out: list[dict] = []
     seen: set[str] = set()
     for card in cards:
-        link = card.select_one("table.polosa a.noline") or card.select_one("a.noline")
+        link, _ = selectors.pick(
+            card,
+            ["table.polosa a.noline", "a.noline", "a[href*='exhibition']", "a[href]"],
+            label="ссылка выставки",
+        )
         if not link:
             continue
         title = text.clean(link.get_text(" ", strip=True))
@@ -100,7 +130,11 @@ def _exhibitions() -> list[dict]:
             desc = f"{title} — выставка Музея Н.К. Рериха в Новосибирске."
 
         image_url = ""
-        img = card.select_one("img.preview_picture_shadow")
+        img, _ = selectors.pick(
+            card,
+            ["img.preview_picture_shadow", "img[src*='upload']", "img[src]"],
+            label="афиша выставки",
+        )
         if img:
             src = (img.get("src") or "").strip()
             if src:
@@ -201,4 +235,4 @@ def fetch() -> list[dict]:
                 ),
                 "is_free": free,
             })
-    return events + _exhibitions()
+    return quality.check("Музей Рериха", events + _exhibitions(), expect_min=8)

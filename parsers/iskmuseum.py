@@ -19,7 +19,7 @@ from datetime import date
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://iskmuseum.ru"
 EXPOSITIONS = f"{BASE}/?page_id=8"
@@ -148,7 +148,7 @@ def _expositions(soup: bs4.BeautifulSoup) -> list[dict]:
     Короткие абзацы-заголовки вроде «Природа Искитимского района.» открывают
     новый раздел — их фотографии к предыдущей экспозиции уже не относятся.
     """
-    container = soup.select_one(".entry-content") or soup
+    container = soup.select_one(".entry-content") or soup.select_one(".post-content") or soup
     items: list[dict] = []
     current: dict | None = None
 
@@ -363,4 +363,4 @@ def fetch() -> list[dict]:
     news = _news(date.today())
     print(f"  анонсов из новостей на выходные: {len(news)}")
     events.extend(news)
-    return events
+    return quality.check("Искитимский музей", events)

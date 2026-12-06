@@ -6,15 +6,15 @@
 
 from __future__ import annotations
 
-from common import timepad
+from common import quality, timepad
 
 BASE = "https://kartamira.timepad.ru"
 
 
 def fetch() -> list[dict]:
-    return timepad.fetch_org(
+    return quality.check("Карта мира", timepad.fetch_org(
         BASE,
         source="Карта мира",
         venue="Книжный магазин «Карта мира»",
         address="ул. Красноярская, 3",
-    )
+    ))

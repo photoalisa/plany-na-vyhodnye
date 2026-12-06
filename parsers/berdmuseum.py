@@ -20,7 +20,7 @@ from urllib.parse import urljoin
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://xn--80abjcbjpll9bmq.xn--p1ai"
 # Оба раздела перечислены в меню на каждой странице, поэтому ссылки
@@ -294,4 +294,4 @@ def fetch() -> list[dict]:
 
     print(f"  виртуальных пропущено: {virtual}; не на выходные: {off_weekend}")
     print(f"  дни открытия: {_open_days_cache or '1,2,3,4,5'}")
-    return events
+    return quality.check("Бердский музей", events)

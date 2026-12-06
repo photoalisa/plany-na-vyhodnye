@@ -14,7 +14,7 @@ from datetime import date
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://dusoran.ru"
 LISTING = f"{BASE}/events/event-2/"
@@ -114,4 +114,4 @@ def fetch() -> list[dict]:
             "tags": "выставки, красивые места",
             "category": "выставка",
         })
-    return events
+    return quality.check("Дом учёных", events)

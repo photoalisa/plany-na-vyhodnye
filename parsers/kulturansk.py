@@ -11,7 +11,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://kulturansk.ru"
 SECTIONS = [
@@ -224,4 +224,4 @@ def fetch() -> list[dict]:
                 continue
             seen.add(key)
             events.append(ev)
-    return events
+    return quality.check("Культура НСК", events)

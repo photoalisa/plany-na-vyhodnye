@@ -18,7 +18,7 @@ from urllib.parse import urljoin
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://ngonb.ru"
 # Афиша разбита на разделы: «События» — разовые с датой и временем, страницы
@@ -317,7 +317,7 @@ def fetch() -> list[dict]:
     seen: set[str] = set()
     for card in cards:
         title_el = card.select_one(".event-title") or card.find(["h2", "h3", "h4"])
-        date_el = card.select_one(".event-date")
+        date_el = card.select_one(".event-date") or card.select_one("time[datetime]") or card.select_one("time")
         if not title_el or not date_el:
             continue
 
@@ -371,4 +371,4 @@ def fetch() -> list[dict]:
     print(f"  Дом Да Винчи: {len(dv)} событий на выходные")
     events.extend(dv)
 
-    return http.parallel(_enrich, events, workers=5)
+    return quality.check("НГОНБ", http.parallel(_enrich, events, workers=5))

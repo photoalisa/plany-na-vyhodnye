@@ -14,7 +14,7 @@ import time
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://aura.planeta-mall.ru"
 LISTING_PAGES = [f"{BASE}/events?filter=week", f"{BASE}/events"]
@@ -140,4 +140,4 @@ def fetch() -> list[dict]:
         if item:
             events.append(item)
         time.sleep(0.3)
-    return events
+    return quality.check("Аура", events)

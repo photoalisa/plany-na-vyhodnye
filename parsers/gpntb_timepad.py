@@ -8,15 +8,15 @@
 
 from __future__ import annotations
 
-from common import timepad
+from common import quality, timepad
 
 BASE = "https://gpntb-so-ran-event.timepad.ru"
 
 
 def fetch() -> list[dict]:
-    return timepad.fetch_org(
+    return quality.check("ГПНТБ (Timepad)", timepad.fetch_org(
         BASE,
         source="ГПНТБ",
         venue="ГПНТБ СО РАН",
         address="ул. Восход, 15",
-    )
+    ))

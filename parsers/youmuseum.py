@@ -12,7 +12,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, selectors, text
 
 BASE = "https://youmuseum.ru"
 LISTINGS = [
@@ -179,12 +179,32 @@ def _parse_listing(url: str, tags: str, category: str, kind_hint: str) -> list[d
         return []
     soup = bs4.BeautifulSoup(html, "html.parser")
     cards = soup.select("div.item")
+    # В разделе выставок ссылка лежит в обёртке div.caption, в новостях её нет.
+    # Выбираем набор селекторов по самой странице, иначе отчёт качества каждый
+    # раз показывал бы «запасной селектор» там, где так и задумано.
+    link_selectors = (
+        ["div.caption a.link", "a.link"]
+        if soup.select_one("div.caption a.link")
+        else ["a.link"]
+    )
+    image_selectors = (
+        ["a.image", "img[data-src]", "img[src]"]
+        if soup.select_one("a.image")
+        else ["img[data-src]", "img[src]"]
+    )
     print(f"  [{url.rsplit('/', 2)[-2]}] карточек: {len(cards)}")
 
     candidates = []
     seen = set()
+    primary_hits = 0
+    fallback_hits = 0
     for card in cards:
-        link = card.select_one("div.caption a.link") or card.select_one("a.link")
+        link, used = selectors.pick(card, link_selectors, record=False)
+        if used:
+            if used == link_selectors[0]:
+                primary_hits += 1
+            else:
+                fallback_hits += 1
         if not link:
             continue
         href = (link.get("href") or "").strip()
@@ -208,7 +228,7 @@ def _parse_listing(url: str, tags: str, category: str, kind_hint: str) -> list[d
             continue
 
         image_url = ""
-        image_el = card.select_one("a.image") or card.find("img")
+        image_el, _ = selectors.pick(card, image_selectors, label="афиша карточки")
         if image_el:
             style = image_el.get("style") or ""
             bg = re.search(r"url\((.+?)\)", style)
@@ -229,6 +249,13 @@ def _parse_listing(url: str, tags: str, category: str, kind_hint: str) -> list[d
             "kind_hint": "permanent" if period.kind == "permanent" else kind_hint,
         })
 
+    # Обёртка div.caption есть не у всех карточек раздела, это норма. Сообщаем
+    # о запасном селекторе, только если на странице он вытеснил основной.
+    if len(link_selectors) > 1 and primary_hits == 0 and fallback_hits:
+        selectors.FALLBACKS["ссылка карточки"] = (
+            f"{link_selectors[0]} -> {link_selectors[1]}"
+        )
+
     out = []
     for ev in http.parallel(_enrich, candidates, workers=6):
         if not dates.is_weekend_relevant(ev["date_raw"]):
@@ -248,4 +275,4 @@ def fetch() -> list[dict]:
                 continue
             seen.add(ev["source_url"])
             events.append(ev)
-    return events
+    return quality.check("Краеведческий музей", events)

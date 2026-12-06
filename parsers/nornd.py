@@ -18,7 +18,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://nornd.ru"
 AFISHA = f"{BASE}/afisha-rossijsko-nemetskogo-doma/"
@@ -230,4 +230,4 @@ def fetch(today: dates.date | None = None) -> list[dict]:
         })
 
     print(f"  событий на выходные: {len(events)}")
-    return events
+    return quality.check("РНД", events)

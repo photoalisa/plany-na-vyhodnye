@@ -1,4 +1,4 @@
-﻿"""НаДвиж (nadvizh.ru) — городская афиша. Карточки .single_events."""
+"""НаДвиж (nadvizh.ru) — городская афиша. Карточки .single_events."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://nadvizh.ru"
 MAX_PAGES = 3
@@ -182,4 +182,4 @@ def fetch() -> list[dict]:
             events.append(ev)
         if not chunk:
             break
-    return events
+    return quality.check("НаДвиж", events)

@@ -12,7 +12,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://artgallerynsk.ru"
 VENUE = "Арт-галерея «Коллекция»"
@@ -135,4 +135,4 @@ def fetch() -> list[dict]:
                 continue
             seen.add(ev["source_url"])
             events.append(ev)
-    return http.parallel(_enrich, events, workers=5)
+    return quality.check("Галерея «Коллекция»", http.parallel(_enrich, events, workers=5))

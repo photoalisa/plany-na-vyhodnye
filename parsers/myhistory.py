@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://novosibirsk.myhistorypark.ru"
 EXPOSITIONS = f"{BASE}/expositions/"
@@ -183,4 +183,4 @@ def fetch(today: date | None = None) -> list[dict]:
     today = today or dates.date.today()
     events = _expositions() + _events(today)
     print(f"  карточек: {len(events)}")
-    return http.parallel(_enrich, events, workers=4)
+    return quality.check("Моя история", http.parallel(_enrich, events, workers=4))

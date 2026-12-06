@@ -17,7 +17,7 @@ import re
 
 import bs4
 
-from common import dates, http, text
+from common import dates, http, quality, text
 
 BASE = "https://artweeknd.com"
 EXHIBITION_URL = f"{BASE}/84exhibition"
@@ -230,4 +230,4 @@ def fetch() -> list[dict]:
     events: list[dict] = []
     events += _exhibition_cards(EXHIBITION_URL, "выставки, красивые места", "выставка", "long_term")
     events += _event_cards(EVENTS_URL, "встречи, лекции, мастер-классы", "лекция", "")
-    return events
+    return quality.check("Студия 84", events)
