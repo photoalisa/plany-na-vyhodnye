@@ -96,6 +96,9 @@ common/model.py           модель события и схема таблиц
 common/validate.py        валидация обязательных полей и доменов
 common/sheets.py          upsert в Google Sheets, архив прошедших, лог прогонов
 common/collect.py         параллельный запуск парсеров, дедупликация
+common/pricepage.py       цена со страницы события, когда в афише её нет
+common/quality.py         отчёт качества источника после прогона
+common/selectors.py       выбор селектора с запасными вариантами
 common/closures.py        закрытия площадок: разовые даты и дни недели
 common/articles.py        статьи: front-matter, разметка, текст
 parsers/*.py              33 источника
@@ -124,6 +127,7 @@ python parser_main.py --csv           # только в out/nsk_weekend.csv, б�
 python parser_main.py --source ЦК19   # один источник
 python parser_main.py --no-images     # без HEAD-проверки афиш (быстрее)
 python parser_main.py --refresh       # игнорировать кэш страниц
+python parser_main.py --no-price-pages  # не дотягивать цену со страниц событий
 python parser_main.py --close "<площадка>" вс   # закрыть площадку в воскресенье
 python scripts/build_site.py --out public --base /plany-na-vyhodnye/ --sheet
 ```
