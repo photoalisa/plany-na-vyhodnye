@@ -474,6 +474,7 @@ def read_announcement(raw: str, source: str) -> list[dict]:
             source_url=header.get("source_url", ""),
             image_url=image,
             category=header.get("category", ""),
+            tags=header.get("tags", ""),
             text_raw="\n".join(rest) or title,
             age_text=age_text,
         ))
@@ -538,6 +539,7 @@ def read_file(path: Path, source: str, today: date | None = None) -> list[dict]:
             image_url=fields.get("image_url", ""),
             text_raw=body or fields.get("title", ""),
             category=fields.get("category", ""),
+            tags=fields.get("tags", ""),
             age_text=fields.get("age_text", ""),
             kind_hint=fields.get("kind_hint", ""),
         ))
