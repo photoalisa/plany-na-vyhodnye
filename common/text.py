@@ -282,7 +282,7 @@ VENUES: list[tuple[str, str, str, str]] = [
 ]
 
 _KNOWN_VENUE_NAMES = (
-    ("башня", "Креативный центр «Башня»", "ул. Ватутина, 29/1", "Ленинский"),
+    ("башн", "Башня", "ул. Ватутина, 29/1", "Ленинский"),
     ("цк19", "Центр культуры ЦК19", "ул. Свердлова, 13", "Центральный"),
     ("планетари", "Новосибирский планетарий", "Ключ-Камышенское плато, 1/1", "Октябрьский"),
     ("дом учёных", "Дом учёных СО РАН", "Морской проспект, 23", "Советский"),
@@ -316,9 +316,14 @@ def normalize_address(value: str) -> str:
     parts = [_WS.sub(" ", p).strip(" .") for p in value.split(",")]
     parts = [p for p in parts if p]
     cleaned: list[str] = []
+    city_keep = ""
     for part in parts:
         low = part.lower()
         if low in _CITY_NAMES:
+            # Новосибирск подразумевается, остальные города оставляем в конце:
+            # «мкр. Зелёный остров, 9» без Бердска читается как новосибирский.
+            if low != "новосибирск" and not city_keep:
+                city_keep = part
             continue
         # «г. Новосибирск» из адреса убираем, а «г. Куйбышев» оставляем:
         # иначе событие областного музея выглядит как городское.
@@ -341,6 +346,8 @@ def normalize_address(value: str) -> str:
 
     if len(cleaned) >= 2 and not re.search(r"\d", cleaned[0]):
         cleaned[0] = fix_street(cleaned[0])
+    if city_keep:
+        cleaned.append(city_keep)
     return ", ".join(cleaned)
 
 
@@ -435,6 +442,36 @@ def find_address(text: str) -> str:
         if len(street) >= 8:
             return street
     return ""
+
+
+_RE_ADDRESS_START = re.compile(
+    r"\b(?:ул|пл|пр|просп|пер|ш|наб|мкр|б-р|д)\.\s|\b(?:улица|площадь|проспект|"
+    r"переулок|шоссе|набережная|микрорайон|бульвар|дом)\s",
+    re.IGNORECASE,
+)
+
+
+def split_place(value: str) -> tuple[str, str]:
+    """«СК «Кристалл», мкр. Зелёный остров, 9, Бердск» → (площадка, адрес).
+
+    Подписи «Место:» и «Локация:» держат название площадки и адрес одной
+    строкой. Режем по первому адресному слову: до него площадка, с него адрес.
+    """
+    text = clean(value or "").strip(" ,;")
+    if not text:
+        return "", ""
+    text = re.sub(r"^(?:г\.?\s*)?Новосибирск\w*[,.]?\s*", "", text, flags=re.IGNORECASE)
+    found = _RE_ADDRESS_START.search(text)
+    if not found:
+        return text, ""
+    venue = text[:found.start()].strip(" ,;")
+    tail = text[found.start():].strip(" ,;")
+    address = normalize_address(tail) or tail
+    # Нормализация не должна срезать хвост: «мкр. Зелёный остров, 9, Бердск»
+    # превращался в адрес без города, и карточка выглядела новосибирской.
+    if address != tail and tail.startswith(address):
+        address = tail
+    return venue, address
 
 
 def recognize_venue(*texts: str) -> dict:

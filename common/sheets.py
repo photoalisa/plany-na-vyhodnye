@@ -1,4 +1,4 @@
-"""Запись в Google Sheets: схема v2, upsert, архив прошедших, лог прогонов.
+﻿"""Запись в Google Sheets: схема v2, upsert, архив прошедших, лог прогонов.
 
 Ключевые решения (исправляют ошибку 429 «Quota exceeded», возникавшую при
 чтении каждой строки отдельным запросом):
@@ -18,7 +18,7 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
-from .model import COLUMNS
+from .model import COLUMNS, make_id
 from . import text as textmod
 
 SHEET_NAME = "nsk_weekend"
@@ -457,6 +457,11 @@ class SheetStore:
         start_col = COLUMNS.index("date_start")
 
         for ev in events:
+            # Без id строку нельзя ни обновить, ни найти при сверке. Парсеры
+            # его ставят сами, но импорт и ручные пачки могут прийти без него.
+            if not (ev.get("id") or "").strip():
+                ev["id"] = make_id(
+                    ev.get("source", ""), ev.get("source_url", ""), ev.get("title", ""))
             row = [ev.get(col, "") for col in COLUMNS]
             row[COLUMNS.index("parsed_at")] = ev.get("parsed_at") or now
             if ev.get("date_end") and ev["date_end"] < today.isoformat():

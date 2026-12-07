@@ -1,4 +1,4 @@
-"""Цена со страницы события.
+﻿"""Цена со страницы события.
 
 Афиши музеев и библиотек цену в разметке не отдают: сумма лежит в тексте
 страницы события. Здесь читаем страницу и берём её оттуда, но строго — только
@@ -49,21 +49,27 @@ RE_RANGE = re.compile(
     rf"от\s+(?P<low>{SINGLE})\s+до\s+(?P<high>{SINGLE})\s*(?P<cur>{CURRENCY})",
     re.IGNORECASE,
 )
-# Строки про мастер-классы, экскурсии, сувениры и формы заявок: сумма там есть,
-# но это не вход на событие. Без этого «Участие в мастерской — 1000 рублей»
-# становилось ценой спектакля, а «Кол-во человек Стоимость 1 000» — ценой
-# выставки.
-RE_NOISE = re.compile(
-    r"кол-?во|количество|человек|групп|заявк|персональн|конфиденц|мастер-класс|"
-    r"мастерск|экскурс|сувенир|прокат|фотосесс|аренд|каталог|абонемент",
+# Формы заявок и таблицы «кол-во человек — стоимость»: сумма там есть, но это
+# не вход на событие. Такие предложения отбрасываем целиком.
+RE_NOISE_SENTENCE = re.compile(
+    r"кол-?во|количество|заявк|персональн|конфиденц",
+    re.IGNORECASE,
+)
+# Мастер-классы, экскурсии, сувениры и еда: цена рядом с ними не цена входа,
+# но в одном предложении с билетом они стоят в пояснении в скобках
+# («300 ₽, напиток и кураторская экскурсия включены»). Поэтому смотрим только
+# текст перед суммой, а не всё предложение.
+RE_NOISE_NEAR = re.compile(
+    r"мастер-класс|мастерск|экскурс|сувенир|прокат|фотосесс|аренд|каталог|"
+    r"абонемент|человек|групп|кофе|буфет|кафе|десерт|напит|обед|перекус|чай|выпечк",
     re.IGNORECASE,
 )
 
 # «с 15.11.2026 по 30.11.2026 — 2 800 руб»: дата и цена слипались в
 # «2026–2 800». Даты в тексте ценой не бывают, убираем их до разбора.
 RE_DATE = re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b")
-# Если рядом с названием больше пяти сумм, это афиша, а не страница события.
-MAX_PRICES = 5
+# Если рядом с названием больше восьми сумм, это афиша, а не страница события.
+MAX_PRICES = 8
 
 RE_FREE = re.compile(
     r"(?:вход|посещени\w*|участие)\s+(?:свободн|бесплатн)\w*|"
@@ -150,7 +156,7 @@ def _sentences(text: str, title: str = "") -> list[str]:
         if index < 0:
             continue
         pos = index + len(sentence)
-        if len(sentence) > 400 or RE_NOISE.search(sentence):
+        if len(sentence) > 900 or RE_NOISE_SENTENCE.search(sentence):
             continue
         if not (low <= index <= high):
             continue
@@ -158,41 +164,83 @@ def _sentences(text: str, title: str = "") -> list[str]:
     return result
 
 
+def _candidates(sentence: str) -> tuple[list[tuple], list[tuple], list[tuple]]:
+    """Фразы с ценой в предложении: диапазоны, фразы со словом-маркером, прочие.
+
+    Каждая фраза — (метка, минимальная сумма, предложение). Метка диапазона
+    сохраняет обе границы («70–120 ₽»): по ней человек видит разброс.
+    """
+    ranges = []
+    for match in RE_RANGE.finditer(sentence):
+        low = _values(match.group("low"))
+        high = _values(match.group("high"))
+        if not low or not high or low[0] >= high[0]:
+            continue
+        if not _plausible(match.group("low"), match.group("cur"), ""):
+            continue
+        ranges.append((f"{low[0]}–{high[0]} ₽", low[0], high[0], sentence))
+
+    def inside(pos: int) -> bool:
+        return any(match.start() <= pos < match.end() for match in RE_RANGE.finditer(sentence))
+
+    marked, plain = [], []
+    for match in RE_MARKER.finditer(sentence):
+        if inside(match.start()):
+            continue
+        cur = (match.group("cur") or "").strip()
+        tail = sentence[match.end():match.end() + 20]
+        values = _values(match.group("amount"))
+        if not values or not _plausible(match.group("amount"), cur, tail):
+            continue
+        if RE_NOISE_NEAR.search(sentence[max(0, match.start() - 25):match.start()]):
+            continue
+        label = _label(_phrase(match), cur)
+        if label:
+            marked.append((label, min(values), max(values), sentence))
+
+    covered = [(m.start(), m.end()) for m in RE_MARKER.finditer(sentence)]
+    for match in RE_CURRENCY.finditer(sentence):
+        if inside(match.start()) or any(start <= match.start() < end for start, end in covered):
+            continue
+        cur = match.group("cur")
+        tail = sentence[match.end():match.end() + 20]
+        values = _values(match.group("amount"))
+        if not values or not _plausible(match.group("amount"), cur, tail):
+            continue
+        if RE_NOISE_NEAR.search(sentence[max(0, match.start() - 25):match.start()]):
+            continue
+        label = _label(_phrase(match), cur)
+        if label:
+            plain.append((label, min(values), max(values), sentence))
+    return ranges, marked, plain
+
+
 def from_text(text: str, title: str = "") -> tuple[str, bool, str]:
-    """Возвращает (цена, «бесплатно», фрагмент-основание)."""
+    """Возвращает (цена, «бесплатно», фрагмент-основание).
+
+    Сумм на странице бывает несколько: взрослый и детский билет, «150/200 р.»,
+    цена в дни события выше, чем при покупке заранее. В карточку идёт
+    наименьшая с «от N ₽»: человеку важно, за сколько можно попасть, а не за
+    сколько нельзя. Одна сумма без вариантов остаётся как есть.
+    """
     if not text:
         return "", False, ""
     sentences = _sentences(text, title)
     if sum(len(RE_CURRENCY.findall(s)) for s in sentences) > MAX_PRICES:
         return "", False, ""
 
+    ranges, marked, plain = [], [], []
     for sentence in sentences:
-        match = RE_RANGE.search(sentence)
-        if match and _plausible(match.group("low"), match.group("cur"), ""):
-            low = _values(match.group("low"))[0]
-            high = _values(match.group("high"))[0]
-            if low < high:
-                return f"{low}–{high} ₽", False, sentence[:160]
+        one, two, three = _candidates(sentence)
+        ranges += one
+        marked += two
+        plain += three
 
-    # Слово-маркер важнее валюты: «билет от 250» надёжнее, чем «300 ₽» в
-    # строке про скидку на кофе из подвала сайта.
-    for sentence in sentences:
-        for match in RE_MARKER.finditer(sentence):
-            cur = (match.group("cur") or "").strip()
-            tail = sentence[match.end():match.end() + 20]
-            if _plausible(match.group("amount"), cur, tail):
-                label = _label(_phrase(match), cur)
-                if label:
-                    return label, False, sentence[:160]
-
-    for sentence in sentences:
-        for match in RE_CURRENCY.finditer(sentence):
-            cur = match.group("cur")
-            tail = sentence[match.end():match.end() + 20]
-            if _plausible(match.group("amount"), cur, tail):
-                label = _label(_phrase(match), cur)
-                if label:
-                    return label, False, sentence[:160]
+    counts = ranges + marked + plain
+    if counts:
+        if len(counts) == 1 and counts[0][1] == counts[0][2]:
+            return counts[0][0], False, counts[0][3][:160]
+        return f"от {min(low for _, low, _, _ in counts)} ₽", False, counts[0][3][:160]
 
     for sentence in sentences:
         if not RE_FREE.search(sentence):
@@ -203,6 +251,24 @@ def from_text(text: str, title: str = "") -> tuple[str, bool, str]:
         return "Бесплатно", True, sentence[:160]
 
     return "", False, ""
+
+
+def from_phrase(value: str) -> str:
+    """Цена из готовой формулировки блока: «150/200 р.» → «от 150 ₽».
+
+    Нужно там, где сумма лежит не в тексте анонса, а в размеченном блоке
+    страницы (например, у ТИЦ рядом со словом «Билеты»).
+    """
+    sentence = txt.clean(value or "")
+    if not sentence or not re.search(r"\d", sentence):
+        return ""
+    one, two, three = _candidates(sentence)
+    counts = one + two + three
+    if not counts:
+        return ""
+    if len(counts) == 1 and counts[0][1] == counts[0][2]:
+        return counts[0][0]
+    return f"от {min(low for _, low, _, _ in counts)} ₽"
 
 
 def missing(value: str) -> bool:
