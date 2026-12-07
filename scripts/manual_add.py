@@ -1,4 +1,4 @@
-"""Добавляет события из текстовых файлов в Google-таблицу.
+﻿"""Добавляет события из текстовых файлов в Google-таблицу.
 
 Часть площадок не отдаёт афишу машинно: например, парки публикуют расписание
 картинками. Такие события вносим руками, но не строкой в таблице, а файлом с
@@ -42,6 +42,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 from datetime import date
@@ -347,6 +348,25 @@ def og_image(url: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def _unique_id(ev: dict) -> dict:
+    """id ручного события включает дату, время и площадку.
+
+    У ручных строк общая ссылка и часто одинаковое название: «Лес заблудившихся
+    сказок» идёт 13 декабря и в Бугринской роще, и в Затулинском парке. Без даты
+    и площадки обе строки получали один id, и пачка схлопывалась в одну запись.
+    """
+    key = "|".join([
+        str(ev.get("source", "")),
+        str(ev.get("source_url", "")),
+        str(ev.get("title", "")),
+        str(ev.get("date_start", "")),
+        str(ev.get("time_text", "")),
+        str(ev.get("venue", "")),
+    ])
+    ev["id"] = hashlib.md5(key.encode("utf-8")).hexdigest()[:16]
+    return ev
+
+
 def ensure_image(ev: dict) -> dict:
     """Картинка для карточки: своя из файла или og:image со страницы события.
 
@@ -457,7 +477,7 @@ def read_announcement(raw: str, source: str) -> list[dict]:
             text_raw="\n".join(rest) or title,
             age_text=age_text,
         ))
-        events[-1] = ensure_image(apply_price_guard(events[-1]))
+        events[-1] = ensure_image(apply_price_guard(_unique_id(events[-1])))
     return events
 
 
@@ -521,7 +541,7 @@ def read_file(path: Path, source: str, today: date | None = None) -> list[dict]:
             age_text=fields.get("age_text", ""),
             kind_hint=fields.get("kind_hint", ""),
         ))
-        events[-1] = ensure_image(apply_price_guard(events[-1]))
+        events[-1] = ensure_image(apply_price_guard(_unique_id(events[-1])))
     return events
 
 
