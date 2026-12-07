@@ -1,4 +1,4 @@
-"""НаДвиж (nadvizh.ru) — городская афиша. Карточки .single_events."""
+﻿"""НаДвиж (nadvizh.ru) — городская афиша. Карточки .single_events."""
 
 from __future__ import annotations
 
@@ -12,11 +12,36 @@ BASE = "https://nadvizh.ru"
 MAX_PAGES = 3
 
 
-def _detail(url: str) -> tuple[str, str, str, str]:
-    """(описание, адрес площадки, полноразмерная афиша, весь текст страницы)."""
+_PLACE_LABEL = re.compile(
+    r"^(?:место(?:\s+проведения)?|где|локация|адрес|площадка)\s*:?$", re.IGNORECASE
+)
+
+
+def _place_label(soup) -> str:
+    """Значение после подписи «Место:» на странице события.
+
+    НаДвиж пишет место строкой «Место:» и строкой ниже, а в карточке списка
+    оставляет пустое .location. Без этого площадка и адрес приходили пустыми.
+    """
+    for node in soup.find_all(["strong", "b", "span", "p", "div"]):
+        label = node.get_text(" ", strip=True)
+        if not label or len(label) > 30 or not _PLACE_LABEL.match(label):
+            continue
+        sibling = node.next_sibling
+        while sibling is not None:
+            value = (sibling.get_text(" ", strip=True) if hasattr(sibling, "get_text")
+                     else str(sibling).strip())
+            if value:
+                return text.clean(value)
+            sibling = sibling.next_sibling
+    return ""
+
+
+def _detail(url: str) -> tuple[str, str, str, str, str]:
+    """(описание, адрес, афиша, весь текст, строка места)."""
     html = http.get_text(url, ttl=24 * 3600)
     if not html:
-        return "", "", "", ""
+        return "", "", "", "", ""
     soup = bs4.BeautifulSoup(html, "html.parser")
 
     # В листинге НаДвиж отдаёт миниатюры `_thumb`: источник уже кадрирует их
@@ -36,8 +61,9 @@ def _detail(url: str) -> tuple[str, str, str, str]:
     )
     page_text = soup.get_text(" ", strip=True)
     address = text.find_address(page_text)
+    place = _place_label(soup)
     if not container:
-        return "", address, image, page_text
+        return "", address, image, page_text, place
     # Первый абзац идёт в карточку, весь текст нужен для площадки: НаДвиж
     # пишет её в первом абзаце страницы («состоится в ДК «Прогресс»»), а не
     # в листинге, где есть только адрес.
@@ -45,8 +71,8 @@ def _detail(url: str) -> tuple[str, str, str, str]:
     for p in container.find_all("p"):
         value = text.clean(p.get_text(" ", strip=True))
         if len(value) > 60 and not text.is_boilerplate(value):
-            return value, address, image, full_text
-    return "", address, image, full_text
+            return value, address, image, full_text, place
+    return "", address, image, full_text, place
 
 
 def _enrich(ev: dict) -> dict:
@@ -55,8 +81,19 @@ def _enrich(ev: dict) -> dict:
     В карточке НаДвижа место есть не всегда: у части событий вторая строка
     .location пустая, и тогда площадку приходится искать на самой странице.
     """
-    description, address, image, page_text = _detail(ev["source_url"])
+    description, address, image, page_text, place = _detail(ev["source_url"])
     ev["text_raw"] = description or ev["title"]
+
+    # «Место:» и строка под ним: «СК «Кристалл», мкр. Зелёный остров, 9, Бердск».
+    # Адрес из подписи важнее догадки find_address по всей странице: та цепляет
+    # «городской округ Бердск, 9» из хлебных крошек.
+    if place:
+        place_venue, place_address = text.split_place(place)
+        if place_venue and not (ev.get("venue") or "").strip():
+            ev["venue"] = place_venue
+        if place_address:
+            ev["address"] = place_address
+            ev["district"] = ev.get("district") or text.guess_district(place_address)
 
     if image and "_thumb" in (ev.get("image_url") or ""):
         ev["image_url"] = image

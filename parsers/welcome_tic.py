@@ -1,4 +1,4 @@
-"""Городской ТИЦ (welcome-novosibirsk.ru) — афиша туристско-информационного центра.
+﻿"""Городской ТИЦ (welcome-novosibirsk.ru) — афиша туристско-информационного центра.
 
 Что было сломано: карточка — это li.card-list__item, а код искал
 .event-card/.card-item/article и работал от <a>, поэтому дата (лежит вне ссылки)
@@ -11,7 +11,7 @@ import re
 
 import bs4
 
-from common import dates, http, quality, text
+from common import dates, http, pricepage, quality, text
 
 BASE = "https://welcome-novosibirsk.ru"
 LISTING = f"{BASE}/events/"
@@ -23,23 +23,38 @@ _BOILER = re.compile(
     re.IGNORECASE,
 )
 
+# «Локация: Новосибирск, ТРЦ KLP (бывший «Калейдоскоп») пл. Карла Маркса, 6/1»:
+# после смены вёрстки это единственное место на странице, где названы площадка
+# и адрес. Блок «Место проведения» с классом events-detail__block-content-data
+# ТИЦ больше не отдаёт.
+_LOCATION = re.compile(
+    r"^(?:локация|место проведения|где)\s*[:\-—]\s*(?P<value>.+)$", re.IGNORECASE
+)
 
-def _detail(url: str) -> tuple[str, str, str]:
-    """(описание, площадка, адрес) со страницы события.
 
-    Площадка и адрес лежат в блоке «Место проведения»:
-    h3 — название («Центр культуры ЦК19»), первый тег — адрес
-    («г. Новосибирск, ул.Свердлова, 13»).
+def _detail(url: str) -> tuple[str, str, str, str]:
+    """(описание, площадка, адрес, цена) со страницы события.
+
+    Старая вёрстка держала площадку и адрес в блоке «Место проведения»
+    (h3 — название, первый тег — адрес). Сейчас этого блока нет: место названо
+    строкой «Локация: …» в тексте, а цена стоит в блоке
+    .text-block__content-info-list рядом со словом «Билеты».
     """
     html = http.get_text(url, ttl=24 * 3600)
     if not html:
-        return "", "", ""
+        return "", "", "", ""
     soup = bs4.BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "header", "footer", "nav", "form"]):
         tag.decompose()
 
     venue = ""
     address = ""
+    price = ""
+    for item in soup.select(".text-block__content-info-list-item"):
+        value = text.clean(item.get_text(" ", strip=True))
+        if value and re.search(r"₽|руб|р\.", value, re.IGNORECASE):
+            price = value
+            break
     for block in soup.select(".events-detail__block-content-data"):
         head = block.find("h2")
         if not head or "место проведения" not in head.get_text(" ", strip=True).lower():
@@ -63,18 +78,29 @@ def _detail(url: str) -> tuple[str, str, str]:
         container = soup.body or soup
 
     pieces = []
+    location = ""
     for node in container.find_all(["p", "div"]):
         if node.find(["p", "div"]):
             continue
         value = text.clean(node.get_text(" ", strip=True))
+        found = _LOCATION.match(value)
+        if found and not location:
+            location = found.group("value").strip()
         if 60 <= len(value) <= 1200 and not _BOILER.search(value):
             pieces.append(value)
         if sum(len(x) for x in pieces) > 900:
             break
 
+    if location:
+        place_venue, place_address = text.split_place(location)
+        if not venue and len(place_venue) >= 4:
+            venue = text.clean(place_venue)
+        if not address and place_address:
+            address = text.clean(place_address)
+
     if not address:
         address = text.find_address(soup.get_text(" ", strip=True))
-    return " ".join(pieces), venue, address
+    return " ".join(pieces), venue, address, price
 
 
 _TIC_PLACEHOLDER = "туристско-информационный центр"
@@ -96,6 +122,10 @@ def _venue_from_text(blob: str) -> str:
     part = head.split(",")[-1].strip(" ,;")
     if len(part) < 4 or re.search(r"\d{1,2}[:.]\d{2}", part):
         return ""
+    # «… Стоимость билетов: 150/200 р. … пл. Карла Маркса, 6/1»: перед адресом
+    # стоит цена, а не зал. Цену площадкой не считаем.
+    if _PRICE_LOOK.search(part):
+        return ""
     return text.clean(part)
 
 
@@ -105,7 +135,7 @@ def _enrich(ev: dict) -> dict:
     Блок «Место проведения» — самый надёжный источник: в карточке площадка
     есть не всегда, а здесь она вместе с адресом.
     """
-    description, venue, address = _detail(ev["source_url"])
+    description, venue, address, price = _detail(ev["source_url"])
     ev["text_raw"] = description or f"«{ev['title']}» — событие, анонсированное ТИЦ."
 
     venue = venue or ev.get("venue", "")
@@ -113,6 +143,13 @@ def _enrich(ev: dict) -> dict:
         guessed = _venue_from_text(ev["text_raw"])
         if guessed:
             venue = guessed
+    if venue and _PRICE_LOOK.search(venue):
+        venue = ""
+
+    # Цена из блока рядом со словом «Билеты»: «150/200 р.» → «от 150 ₽».
+    label = pricepage.from_phrase(price)
+    if label and pricepage.missing(ev.get("price_text")) and not ev.get("is_free"):
+        ev["price_text"] = label
 
     known = text.recognize_venue(venue, address, ev["text_raw"], ev["title"])
     if known:
@@ -127,7 +164,10 @@ def _enrich(ev: dict) -> dict:
     return ev
 
 
-_PRICE_LOOK = re.compile(r"^[\d\s]+(?:р\.?|руб\.?|₽)?$|бесплатно", re.IGNORECASE)
+_PRICE_LOOK = re.compile(
+    r"^[\d\s.,/—-]+(?:р\.?|руб\.?|₽)?$|бесплатно|^\d+\s*/\s*\d+",
+    re.IGNORECASE,
+)
 
 
 def _card_place(card) -> str:
