@@ -113,6 +113,10 @@ common/articles.py        статьи: front-matter, разметка, текс
 parsers/*.py              33 источника
 scripts/build_site.py     генерация сайта из таблицы
 scripts/dedupe_twins.py   дубли агрегаторов рядом с карточками площадок
+scripts/merge_pairs.py    слияние пар «агрегатор + площадка» по списку
+scripts/tidy_manual.py    стиль ручных строк: регистр, кавычки, адрес, время
+scripts/fill_manual.py    дозаполнение ручных строк: теги, категория, район
+scripts/normalize_venues.py единое написание площадок и заголовков по всей таблице
 scripts/refresh_images.py перепроверка афиш после прогонов без проверки картинок
 scripts/manual_add.py     ручные события из content/manual/*.txt
 scripts/build_contract.py контракт проекта (КОНТРАКТ.md) из кода
@@ -174,6 +178,11 @@ python scripts\check_contract.py --sheet   # ожидаемо: 0 ошибок
 ```bash
 python check.py --source kulturansk --sample 5
 ```
+
+**Удалённое из таблицы не возвращается.** Строки, стёртые руками, сравниваются
+со снимком прошлого прогона и уходят в лист `hidden`; записать их без полного
+сбора — `python parser_main.py --record-deletions`. Посмотреть, что скрыто, —
+`python parser_main.py --hidden`, снять скрытие — удалить строку из `hidden`.
 
 В консоли видно число карточек на странице и причины отказов. «Карточек: 0» —
 поменялась вёрстка, правится селектор в `parsers/<источник>.py`.
