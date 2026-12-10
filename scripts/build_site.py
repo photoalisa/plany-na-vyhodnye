@@ -783,7 +783,14 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
               h1: str = "", show_filters: bool = True, canonical: str = "",
               noindex: bool = False, geo_select: bool = False,
               release: datetime | None = None) -> str:
-    cards = "\n".join(card_html(ev) for ev in events)
+    card_list = [card_html(ev) for ev in events]
+    # Приглашение прислать событие стоит после первой карточки: человек уже
+    # увидел, как выглядит афиша, но ещё не начал листать двести пятьдесят.
+    offer_after = offer_block("after")
+    if card_list and offer_after:
+        cards = "\n".join(card_list[:1]) + "\n" + offer_after + "\n" + "\n".join(card_list[1:])
+    else:
+        cards = "\n".join(card_list)
     canonical_url = f"{SITE_URL}/{path}".rstrip("/") + ("/" if path else "/")
     canonical_url = canonical or canonical_url
 
@@ -883,8 +890,6 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
   </p>
 
 {sr_heading}  <div class="grid">{cards}</div>
-
-  {offer_block("after")}
 
   <p class="past" data-past hidden>
     <span data-past-label>Прошедшие события скрыты.</span>
@@ -1562,7 +1567,7 @@ footer{margin-top:32px;color:var(--muted);font-size:13px}
   .intro .offer__text{flex:none}
   .intro .offer a{width:100%}
 }
-.offer--after{display:none}
+.offer.offer--after{display:none}
 .offer{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin:18px 0 0;
   padding:14px 20px;border:1px solid var(--line);border-radius:12px;background:var(--media-bg)}
 .offer__text{flex:1 1 300px;min-width:0}
@@ -1576,7 +1581,7 @@ footer{margin-top:32px;color:var(--muted);font-size:13px}
   /* На телефоне первый экран занят выбором события, а приглашение прислать
      своё уезжает под список. Верхний экземпляр прячем, нижний показываем. */
   .offer--intro{display:none}
-  .offer--after{display:flex;margin:30px 0 0}
+  .offer.offer--after{display:flex;margin:16px 0 0;grid-column:1/-1}
   .offer{padding:12px 14px;gap:10px}
   .offer p{display:none}
   .offer a{width:100%}
@@ -1963,6 +1968,13 @@ moreButtons.forEach(btn => btn.addEventListener('click', () => {
 }));
 
 syncMore();
+// Пересчитываем и на изменение размера: смена ориентации телефона и
+// разворот окна на компьютере не всегда приходят событием matchMedia.
+let moreTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(moreTimer);
+  moreTimer = setTimeout(syncMore, 150);
+});
 narrow.addEventListener('change', syncMore);
 
 """
