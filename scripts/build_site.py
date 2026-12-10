@@ -461,6 +461,7 @@ def card_html(ev: dict, weekend: bool = True) -> str:
     <p class="card__meta">{meta_html}</p>
     <h3 class="card__title">{esc(ev['title'])}</h3>
     <p class="card__text">{esc(cut_text(ev['text']))}</p>
+    <button class="card__more" type="button" hidden>Показать полностью</button>
     <p class="card__price">{esc(price)}</p>
     <a class="card__link" href="{esc(ev['url'])}" target="_blank" rel="noopener nofollow">{link_label}</a>
     {report_link()}
@@ -653,18 +654,24 @@ ICON_PIN = (
 )
 
 
-def offer_block() -> str:
-    """Строка-приглашение прислать событие под первым экраном.
+def offer_block(placement: str = "intro") -> str:
+    """Строка-приглашение прислать событие.
 
-    В каталоге больше двухсот карточек, поэтому блок в самом низу страницы
-    никто не увидит. Держим его компактным и сразу под описанием выпуска.
+    На компьютере блок стоит рядом с описанием выпуска: там он не мешает
+    и виден сразу. На телефоне то же место занимает первый экран, поэтому
+    блок уезжает под список, к тем, кто уже посмотрел афишу. Разметка
+    выводится дважды с разными идентификаторами: переставлять один блок
+    средствами CSS нельзя, а скрывать его в разметке нельзя тем более.
     """
     if not FORM_URL:
         return ""
+    after = placement == "after"
+    section_class = "offer offer--after" if after else "offer offer--intro"
+    title_id = "offer-title-after" if after else "offer-title"
     return f"""
-  <section class="offer" aria-labelledby="offer-title">
+  <section class="{section_class}" aria-labelledby="{title_id}">
     <div class="offer__text">
-      <h2 id="offer-title">Знаете хорошее место?</h2>
+      <h2 id="{title_id}">Знаете хорошее место?</h2>
       <p>Расскажите о событии, которого нет в каталоге: проверим и поставим.</p>
     </div>
     <a href="{esc(FORM_URL)}" target="_blank" rel="noopener nofollow">Предложить событие</a>
@@ -876,6 +883,8 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
   </p>
 
 {sr_heading}  <div class="grid">{cards}</div>
+
+  {offer_block("after")}
 
   <p class="past" data-past hidden>
     <span data-past-label>Прошедшие события скрыты.</span>
@@ -1450,6 +1459,11 @@ select{border:1px solid var(--line);background:transparent;color:var(--ink);bord
 .card__icon{flex:0 0 auto;margin-top:1px}
 .card__title{margin:0;font-size:18px;line-height:1.28;letter-spacing:-.005em}
 .card__text{margin:0;font-size:15px;color:var(--muted);flex:1}
+/* Свёрнутое описание: кнопка нужна только там, где текст не влезает. */
+.card__more{display:none;align-self:flex-start;margin-top:2px;padding:4px 0;
+  border:0;background:none;color:var(--accent);font:inherit;font-size:14px;
+  font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.card__more[hidden]{display:none}
 .card__price{margin:0;font-size:14px;font-weight:600}
 /* Ссылка — цель для пальца: не меньше 44 px по высоте, иначе на телефоне
    в неё сложно попасть. */
@@ -1470,6 +1484,17 @@ select{border:1px solid var(--line);background:transparent;color:var(--ink);bord
 .empty{display:none;padding:40px 0;color:var(--muted)}
 footer{margin-top:32px;color:var(--muted);font-size:13px}
 @media (max-width:640px){.grid{grid-template-columns:1fr}h1{font-size:24px}
+  /* Шапка уже показывает бренд и дату, поэтому заголовок на телефоне
+     не дублируем. Прячем визуально, но оставляем в разметке: без h1
+     страница теряет структуру для поиска и скринридера. */
+  .intro h1{position:absolute;width:1px;height:1px;margin:-1px;padding:0;
+    overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  /* Описание события свёрнуто до двух строк: карточка занимает полтора
+     экрана телефона. */
+  .card__text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden}
+  .card__text.is-open{display:block;overflow:visible;-webkit-line-clamp:unset}
+  .card__more{display:inline-flex;align-items:center;min-height:32px}
   /* На телефоне ссылка выглядит кнопкой во всю ширину: видно, что она
      нажимается, и промахнуться сложнее. */
   .card__link{justify-content:center;width:100%;min-height:48px;margin-top:2px;
@@ -1537,6 +1562,7 @@ footer{margin-top:32px;color:var(--muted);font-size:13px}
   .intro .offer__text{flex:none}
   .intro .offer a{width:100%}
 }
+.offer--after{display:none}
 .offer{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin:18px 0 0;
   padding:14px 20px;border:1px solid var(--line);border-radius:12px;background:var(--media-bg)}
 .offer__text{flex:1 1 300px;min-width:0}
@@ -1547,8 +1573,10 @@ footer{margin-top:32px;color:var(--muted);font-size:13px}
   font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}
 .offer a:hover{text-decoration:underline}
 @media (max-width:560px){
-  /* На телефоне блок стоит над списком: оставляем заголовок и кнопку,
-     пояснение убираем, иначе полоса занимает четверть экрана. */
+  /* На телефоне первый экран занят выбором события, а приглашение прислать
+     своё уезжает под список. Верхний экземпляр прячем, нижний показываем. */
+  .offer--intro{display:none}
+  .offer--after{display:flex;margin:30px 0 0}
   .offer{padding:12px 14px;gap:10px}
   .offer p{display:none}
   .offer a{width:100%}
@@ -1905,6 +1933,38 @@ apply();
 // Время идёт: страница, открытая в браузере весь вечер, должна сама убрать
 // событие, которое только что закончилось.
 setInterval(apply, 60000);
+// Телефон: описание события свёрнуто до двух строк. Кнопка нужна только
+// там, где текст не влезает, поэтому показываем её по замеру, а не всем.
+const moreButtons = [...document.querySelectorAll('.card__more')];
+const narrow = window.matchMedia('(max-width: 640px)');
+
+function syncMore() {
+  moreButtons.forEach(btn => {
+    const text = btn.previousElementSibling;
+    if (!text || !text.classList.contains('card__text')) return;
+    if (!narrow.matches) {
+      text.classList.remove('is-open');
+      btn.hidden = true;
+      btn.textContent = 'Показать полностью';
+      btn.removeAttribute('aria-expanded');
+      return;
+    }
+    if (text.classList.contains('is-open')) { btn.hidden = false; return; }
+    btn.hidden = text.scrollHeight <= text.clientHeight + 4;
+  });
+}
+
+moreButtons.forEach(btn => btn.addEventListener('click', () => {
+  const text = btn.previousElementSibling;
+  if (!text) return;
+  const open = text.classList.toggle('is-open');
+  btn.textContent = open ? 'Свернуть' : 'Показать полностью';
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}));
+
+syncMore();
+narrow.addEventListener('change', syncMore);
+
 """
 
 PLACEHOLDER_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
