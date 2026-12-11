@@ -1,10 +1,13 @@
-# Открыто всем: сайт некоммерческий, скрывать нечего.
+# Корневой сайт photoalisa.github.io: открыто всему, что умеет читать.
 
 User-agent: *
 Allow: /
 
 # Поисковые роботы
 User-agent: YandexBot
+Allow: /
+
+User-agent: YandexAdditional
 Allow: /
 
 User-agent: Googlebot
@@ -32,6 +35,9 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
+User-agent: Claude-SearchBot
+Allow: /
+
 User-agent: Claude-User
 Allow: /
 
@@ -56,4 +62,5 @@ Allow: /
 User-agent: Applebot-Extended
 Allow: /
 
+Sitemap: https://photoalisa.github.io/sitemap.xml
 Sitemap: https://photoalisa.github.io/plany-na-vyhodnye/sitemap.xml
