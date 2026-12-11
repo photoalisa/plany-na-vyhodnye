@@ -581,7 +581,6 @@ def json_ld(events: list[dict], page_name: str) -> str:
         item = {
             "@type": "Event",
             "name": ev["title"],
-            "url": ev["url"],
             "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
             "eventStatus": "https://schema.org/EventScheduled",
         }
@@ -697,9 +696,12 @@ def stats_note() -> str:
 
 # Роботы, которым сайт открыт намеренно: поисковики и ИИ-сервисы, которые
 # приводят людей из ответов на вопросы «куда сходить в Новосибирске».
-SEARCH_BOTS = ("YandexBot", "Googlebot", "Bingbot", "Mail.RU_Bot", "Applebot")
-AI_BOTS = ("GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User",
-           "PerplexityBot", "Perplexity-User", "Google-Extended", "CCBot",
+SEARCH_BOTS = ("YandexBot", "YandexAdditional", "Googlebot", "Bingbot", "Mail.RU_Bot",
+               "Applebot")
+# Claude-SearchBot добавлен отдельно: у Anthropic поиск и обучение разведены,
+# и в ответах Claude участвует именно он.
+AI_BOTS = ("GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot",
+           "Claude-User", "PerplexityBot", "Perplexity-User", "Google-Extended", "CCBot",
            "meta-externalagent", "Amazonbot", "Applebot-Extended")
 
 
@@ -767,8 +769,11 @@ def llms_txt(events: list[dict], articles: list | None = None) -> str:
 def footer_html(articles_link: bool = False) -> str:
     """Общий подвал: одинаковый на каталоге, подборках и статьях."""
     link = '<a href="/statyi/">Статьи</a> · ' if articles_link else ""
+    # Ссылка на корень: там рассказ о проекте, авторе и правилах. Без неё
+    # каталог и описание проекта живут как два несвязанных адреса.
+    about = '<a href="https://photoalisa.github.io/">О проекте</a> · '
     return f"""<footer>
-    {link}Сайт не просит персональные данные и не хранит афиши: изображения
+    {about}{link}Сайт не просит персональные данные и не хранит афиши: изображения
     загружаются по ссылке источника. Карточка ведёт на страницу источника,
     где можно узнать подробности и купить билет. Ответственность за
     актуальность события несёт организатор. Возрастные ограничения — по
