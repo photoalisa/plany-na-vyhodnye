@@ -942,11 +942,15 @@ def header_html() -> str:
     )
 
 
-def weekend_label() -> str:
+def weekend_label(with_year: bool = False) -> str:
     sat, sun = CURRENT_WEEKEND
     if sat.month == sun.month:
-        return f"{sat.day}–{sun.day} {MONTHS[sun.month - 1]}"
-    return f"{sat.day} {MONTHS[sat.month - 1]} – {sun.day} {MONTHS[sun.month - 1]}"
+        label = f"{sat.day}–{sun.day} {MONTHS[sun.month - 1]}"
+    else:
+        label = f"{sat.day} {MONTHS[sat.month - 1]} – {sun.day} {MONTHS[sun.month - 1]}"
+    # Год нужен в заголовке страницы: без него в выдаче не видно, свежий это
+    # выпуск или карточка месячной давности.
+    return f"{label} {sun.year}" if with_year else label
 
 
 def now_nsk() -> datetime:
@@ -1263,14 +1267,14 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
         path.write_text(local(content), encoding="utf-8")
 
     write("index.html", page_html(
-        title=f"Куда пойти на выходных в Новосибирске — {weekend_label()}",
+        title=f"Куда пойти на выходных в Новосибирске — {weekend_label(with_year=True)}",
         description="Афиша Новосибирска на субботу и воскресенье: выставки, лекции, концерты "
                     "и прогулки. Адреса, ссылки на организаторов, есть бесплатные и для детей.",
         lead="Анонсы выставок, лекций, концертов и прогулок. Каждое событие ведёт на источник — там актуальная информация о мероприятии.",
         events=events, all_events=events, path="",
         # Дата в заголовке не должна разрываться по строке на телефоне:
         # пробел перед месяцем неразрывный, после тире стоит склейка.
-        h1="Куда пойти на выходных, " + weekend_label().replace(" ", "\u00a0").replace("–", "–\u2060"),
+        h1="Куда пойти на выходных, " + weekend_label(with_year=True).replace(" ", "\u00a0").replace("–", "–\u2060"),
         release=release,
     ))
 
@@ -1280,7 +1284,7 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
         if subset:
             indexable.append(slug)
         write(f"{slug}/index.html", page_html(
-            title=title, description=lead, lead=lead,
+            title=f"{title} — {weekend_label(with_year=True)}", description=lead, lead=lead,
             events=subset, all_events=events, path=f"{slug}/",
             active_filter=key, h1=title,
             geo_select=key == "outside",
