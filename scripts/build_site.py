@@ -538,8 +538,12 @@ def district_select_html(events: list[dict]) -> str:
     return _picker_html("district", "Все районы", options, "Районы Новосибирска")
 
 
-def area_select_html(events: list[dict], default_label: str = "За городом") -> str:
-    """Населённые пункты области — то, что человек ищет в фильтре «За городом»."""
+def area_select_html(events: list[dict], default_label: str = "Область") -> str:
+    """Населённые пункты области — то, что человек ищет в фильтре «За городом».
+
+    Подпись «Область», а не «За городом»: рядом стоит чип с таким же названием,
+    и две одинаковые подписи с разным поведением путают.
+    """
     areas = area_names(events)
     if len(areas) < 2:
         return ""
@@ -811,10 +815,11 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
     if show_filters:
         # Дни и счётчик — первая строка, остальные фильтры — вторая: так на
         # телефоне сразу видно, что показано, и не приходится листать чипы.
-        # «За городом» здесь не чип, а список населённых пунктов области —
-        # так же, как районы города в соседнем списке. На остальных подборках
-        # чип остаётся: по нему иначе не дойти до страницы /za-gorodom/.
-        skip = frozenset({"outside"}) if active_filter in ("", "outside") else frozenset()
+        # «За городом» на главной — не чип, а список населённых пунктов
+        # области: на главной это способ отобрать места, а не перейти на
+        # подборку. На самой подборке /za-gorodom/ чип остаётся и подсвечен,
+        # иначе страница выглядит обычным каталогом без включённого фильтра.
+        skip = frozenset({"outside"}) if active_filter == "" else frozenset()
         if geo_select:
             places = area_select_html(all_events, default_label="Вся область")
         else:
