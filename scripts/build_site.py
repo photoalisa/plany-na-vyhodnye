@@ -931,7 +931,7 @@ def header_html() -> str:
         '<img class="brand__mark" src="/mark.svg" alt="" width="30" height="30">'
         '<span class="brand__text">'
         '<span class="brand__name">Планы на выходные</span>'
-        '<span class="brand__city">Новосибирск</span>'
+        '<span class="brand__city">Новосибирск и область</span>'
         "</span></a>"
         f'<span class="weekend">{esc(weekend_label())}</span>'
     )
