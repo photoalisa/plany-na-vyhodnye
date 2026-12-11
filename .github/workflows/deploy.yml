@@ -77,6 +77,33 @@ jobs:
             exit 1
           fi
 
+      - name: Уведомить поисковики (IndexNow)
+        # Bing и Яндекс получают изменённые адреса сразу, а не через неделю.
+        # Ошибка отправки публикацию не останавливает: сайт уже собран.
+        run: |
+          python - <<'PY'
+          import json, re, urllib.request
+          key = "9cd84d6ff1689f61e6eadfd32ad797e8"
+          host = "photoalisa.github.io"
+          urls = re.findall(r"<loc>(.*?)</loc>", open("public/sitemap.xml", encoding="utf-8").read())
+          payload = {
+              "host": host,
+              "key": key,
+              "keyLocation": f"https://{host}/plany-na-vyhodnye/{key}.txt",
+              "urlList": urls,
+          }
+          req = urllib.request.Request(
+              "https://api.indexnow.org/indexnow",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json; charset=utf-8"},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  print(f"IndexNow: отправлено {len(urls)} адресов, ответ {r.status}")
+          except Exception as exc:
+              print(f"IndexNow: не отправлено ({exc})")
+          PY
+
       - name: Подготовка Pages
         uses: actions/configure-pages@v5
 
