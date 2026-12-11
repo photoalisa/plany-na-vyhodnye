@@ -22,6 +22,13 @@ BASE = "https://nsartmuseum.ru"
 LISTINGS = [
     (f"{BASE}/events/exhibitions/?status=current", "выставки, красивые места", "выставка", "long_term"),
     (f"{BASE}/events/events/", "встречи, лекции", "лекция", ""),
+    # Лекции идут отдельной лентой: без неё часть программы музея не попадала
+    # в выпуски, хотя даты у них известны заранее.
+    (f"{BASE}/events/lectures/", "встречи, лекции", "лекция", ""),
+    # Общий список отдаёт то, чего нет в двух других: детские программы,
+    # экскурсии и занятия. Ставим последним, чтобы категории из первых
+    # двух лент оставались приоритетными.
+    (f"{BASE}/events/", "выставки, события", "событие", ""),
 ]
 
 DATE_SELECTOR = ".event-detail-hero__meta-item--date"
@@ -114,6 +121,7 @@ def _cards(soup: bs4.BeautifulSoup, tags: str, category: str, kind_hint: str) ->
                 age_text = value.replace(" ", "")
                 break
 
+        kind = "permanent" if re.search(r"постоянн", title, re.IGNORECASE) else kind_hint
         seen.add(source_url)
         out.append({
             "title": title,
@@ -122,13 +130,17 @@ def _cards(soup: bs4.BeautifulSoup, tags: str, category: str, kind_hint: str) ->
             "age_text": age_text,
             "tags": tags,
             "category": category,
-            "kind_hint": kind_hint,
+            "kind_hint": kind,
         })
     return out
 
 
 def _enrich(ev: dict) -> dict:
     description, date_raw = _detail(ev["source_url"])
+    # У постоянной экспозиции даты на странице нет вовсе: это не ошибка,
+    # а свойство раздела, поэтому подписываем её как постоянную.
+    if not date_raw and ev.get("kind_hint") == "permanent":
+        date_raw = "постоянно"
     ev["date_raw"] = date_raw
     ev["text_raw"] = description or f"Программа Художественного музея: «{ev['title']}»."
     return ev
@@ -143,7 +155,8 @@ def _parse_listing(url: str, tags: str, category: str, kind_hint: str) -> list[d
     print(f"  [{url.rstrip('/').rsplit('/', 1)[-1]}] карточек: {len(candidates)}")
     out = []
     for ev in http.parallel(_enrich, candidates, workers=5):
-        if not ev.get("date_raw") or not dates.is_weekend_relevant(ev["date_raw"]):
+        if ev.get("kind_hint") != "permanent" and (
+                not ev.get("date_raw") or not dates.is_weekend_relevant(ev["date_raw"])):
             continue
         ev["source"] = "Художественный музей"
         ev["venue"] = "Новосибирский художественный музей"
