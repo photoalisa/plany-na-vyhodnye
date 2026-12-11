@@ -818,9 +818,12 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
             '<div class="controls" data-open="false" data-active="false">'
             '<div class="controls__row controls__row--top">'
             + day_chips_html()
-            # Дубль «Бесплатно» для верхней строки: виден только на телефоне
-            # и только в воскресенье, когда кнопки «Суббота» рядом уже нет.
-            + '<a class="chip chip--top" href="/besplatno/" data-filter="free">Бесплатно</a>'
+            # «Бесплатно» в верхней строке: на телефоне это самый частый фильтр,
+            # держим его на виду. Такой же чип в шторке на телефоне скрыт,
+            # иначе фильтр показывается дважды.
+            + ('<a class="chip chip--top" href="/besplatno/" data-filter="free"'
+               + (' aria-current="true"' if active_filter == "free" else '')
+               + '>Бесплатно</a>')
             + f'<span class="count" role="status" aria-live="polite" aria-atomic="true">'
               f'<span data-count>{len(events)}</span></span>'
             + '<button class="filters-toggle" type="button" aria-expanded="false" '
@@ -901,6 +904,9 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
   </p>
   </main>
 
+  <button class="to-top" type="button" data-to-top aria-label="Наверх" hidden>
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+  </button>
   {footer_html(articles_link=bool(ARTICLES))}
 </div>
 <script src="/assets/app.js?v={BUILD_VERSION}"></script>
@@ -1488,6 +1494,15 @@ select{border:1px solid var(--line);background:transparent;color:var(--ink);bord
 .weekend-over strong{font-weight:600}
 .empty{display:none;padding:40px 0;color:var(--muted)}
 footer{margin-top:32px;color:var(--muted);font-size:13px}
+/* Стрелка наверх: в каталоге больше двухсот карточек, и с середины списка
+   до шапки приходится листать долго. Появляется после второго экрана. */
+.to-top{position:fixed;right:14px;bottom:14px;z-index:40;display:inline-flex;
+  align-items:center;justify-content:center;width:48px;height:48px;padding:0;
+  border:1px solid var(--line);border-radius:50%;background:var(--bg);
+  color:var(--accent);box-shadow:0 4px 16px rgba(20,17,15,.16);cursor:pointer}
+.to-top[hidden]{display:none}
+.to-top:hover{border-color:var(--accent)}
+@media (min-width:1000px){.to-top{right:28px;bottom:28px}}
 @media (max-width:640px){.grid{grid-template-columns:1fr}h1{font-size:24px}
   /* Шапка уже показывает бренд и дату, поэтому заголовок на телефоне
      не дублируем. Прячем визуально, но оставляем в разметке: без h1
@@ -1514,6 +1529,9 @@ footer{margin-top:32px;color:var(--muted);font-size:13px}
   /* В воскресенье «Субботы» в строке нет, и сразу за «Воскресеньем» встаёт
      «Бесплатно»: до шторки не надо раскрывать, чтобы отобрать бесплатное. */
   .controls[data-sunday="true"] .chip.chip--top{display:inline-flex}
+  /* «Бесплатно» стоит в верхней строке, в шторке он не нужен: иначе на
+     телефоне фильтр показывается дважды. */
+  .controls__row--more .chip[data-filter="free"]{display:none}
   /* В воскресенье в строке на одну метку больше: ужимаем её и счётчик,
      иначе счётчик уезжает за правый край на 360–390 px. */
   .controls[data-sunday="true"] .controls__row--top{gap:4px}
@@ -1935,6 +1953,21 @@ document.querySelectorAll('[data-reset]').forEach(btn => btn.addEventListener('c
 }));
 
 apply();
+// Стрелка наверх: показываем после второго экрана, чтобы не мешала на первом.
+const toTopBtn = document.querySelector('[data-to-top]');
+if (toTopBtn) {
+  const syncTop = () => { toTopBtn.hidden = window.scrollY < window.innerHeight * 1.5; };
+  window.addEventListener('scroll', syncTop, { passive: true });
+  syncTop();
+  toTopBtn.addEventListener('click', () => {
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    // При плавной прокрутке последнее событие приходит раньше, чем страница
+    // встаёт на место, поэтому состояние обновляем ещё раз.
+    setTimeout(syncTop, smooth ? 700 : 0);
+  });
+  window.addEventListener('scrollend', syncTop);
+}
 // Время идёт: страница, открытая в браузере весь вечер, должна сама убрать
 // событие, которое только что закончилось.
 setInterval(apply, 60000);
