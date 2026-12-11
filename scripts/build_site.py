@@ -953,6 +953,14 @@ def weekend_label(with_year: bool = False) -> str:
     return f"{label} {sun.year}" if with_year else label
 
 
+def fill_weekend(text: str) -> str:
+    """Подставляет дату текущих выходных в текст статьи."""
+    if not text:
+        return text
+    return (text.replace("{weekend_year}", weekend_label(with_year=True))
+                .replace("{weekend}", weekend_label()))
+
+
 def now_nsk() -> datetime:
     """Текущее время в Новосибирске.
 
@@ -1180,6 +1188,14 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
     global CURRENT_WEEKEND, ARTICLES
     CURRENT_WEEKEND = weekend_of(today)
     ARTICLES = articles_store.load_articles(ROOT / "content" / "articles")
+    # Даты выходных в статьях не пишем руками: в тексте стоят {weekend} и
+    # {weekend_year}, подставляются при сборке. Иначе статья про «эти выходные»
+    # стареет через два дня, а из индекса не уходит.
+    for article in ARTICLES:
+        article.title = fill_weekend(article.title)
+        article.h1 = fill_weekend(article.h1)
+        article.description = fill_weekend(article.description)
+        article.body = fill_weekend(article.body)
     sat, sun = CURRENT_WEEKEND
     release = now_nsk()
     base = base.rstrip("/")
@@ -1303,6 +1319,18 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
             print(f"  /statyi/{article.slug}/ — статья")
         write("statyi/index.html", statyi_index_html(ARTICLES))
         print(f"  /statyi/ — статей: {len(ARTICLES)}")
+
+    # Датированная статья про конкретные выходные переехала в постоянную рубрику:
+    # старая страница стареет через два дня, а ссылки на неё уже разошлись.
+    article_redirect = f"{base}/statyi/besplatno/" if base else "/statyi/besplatno/"
+    write("statyi/besplatno-12-13-dekabrya/index.html", f"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="robots" content="noindex,follow">
+<meta http-equiv="refresh" content="0; url={article_redirect}">
+<link rel="canonical" href="{SITE_URL}/statyi/besplatno/">
+<title>Статья переехала</title></head>
+<body><p>Статья переехала: <a href="/statyi/besplatno/">Бесплатно на выходных</a></p>
+{counter_html()}</body></html>""")
 
     # Старый адрес «с собакой» — мягкий редирект на новую страницу,
     # чтобы не ломались уже сохранённые и проиндексированные ссылки.
