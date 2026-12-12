@@ -1991,6 +1991,13 @@ if (controlsEl && toggleBtn){
 if (pastToggle) {
   pastToggle.addEventListener('click', () => {
     showPast = !showPast;
+    if (gridEl){
+      // Прошедшие после «Показать» уходят в конец сетки, а не остаются на своём
+      // времени: иначе субботний вечерний концерт показывается в начале списка.
+      const past = cards.filter(isPast);
+      if (showPast) past.forEach(c => gridEl.appendChild(c));
+      else cards.forEach(c => gridEl.appendChild(c));
+    }
     apply(true);
     track('past', showPast ? 'show' : 'hide');
   });
