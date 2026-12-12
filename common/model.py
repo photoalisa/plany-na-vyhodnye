@@ -155,12 +155,6 @@ def make_event(**fields) -> dict:
     mark = txt.age_max(ev["title"], ev["text_raw"], fields.get("age_text", ""))
     ev["age"] = f"{mark}+" if mark is not None else ""
 
-    if not ev["district"]:
-        ev["district"] = (
-            txt.guess_district(ev["venue"], ev["address"])
-            or txt.guess_district(ev["text_raw"], strict=True)
-        )
-
     # Площадка и адрес по известным местам: помогает агрегаторам, где в карточке
     # нет ни площадки, ни адреса — только текст анонса.
     if not ev["venue"] or not ev["district"] or not ev["address"]:
@@ -170,14 +164,12 @@ def make_event(**fields) -> dict:
             ev["address"] = ev["address"] or known.get("address", "")
             ev["district"] = ev["district"] or known.get("district", "")
 
-    # Адрес в сравнимый вид: без города и района, «улица X» → «ул. X».
-    # Благодаря этому одно место из разных источников даёт одинаковый ключ.
-    ev["address"] = txt.normalize_address(ev["address"])
-    ev["venue"] = txt.canonical_venue(ev["venue"])
     # Территория: явное значение от парсера главнее угадывания по тексту
     # (например, филиал музея в Сузуне). Город ищем в площадке и адресе, а
     # текст анонса для этого не годится: «бердская студия участвует» иначе
-    # делает новосибирскую выставку бердской.
+    # делает новосибирскую выставку бердской. Считаем до нормализации адреса:
+    # «Октябрьский район» и «г. Куйбышев» из адреса нормализация как раз
+    # убирает, и после неё район уже не восстановить.
     ev["geo_area"] = (
         ev["geo_area"]
         or txt.guess_area(ev["venue"], ev["address"])
@@ -187,11 +179,24 @@ def make_event(**fields) -> dict:
     # «За городом» — это свойство места, а не упоминания области в тексте:
     # иначе выставка в центре помечается пригородной из-за слова «областная».
     ev["is_outside_city"] = ev["geo_area"] != "Новосибирск"
+
     # Район — это район города. У филиала музея в Сузуне или в Бердске
     # городского района нет: «Центральный» там означал бы совсем другую
-    # территорию и уводил событие в неверный фильтр.
+    # территорию и уводил событие в неверный фильтр. Поэтому город считаем
+    # до района, а не после: иначе «Краеведческий музей г. Куйбышева» через
+    # узнавание площадки получал «Центральный» и оставался Новосибирском.
     if ev["is_outside_city"]:
         ev["district"] = ""
+    elif not ev["district"]:
+        ev["district"] = (
+            txt.guess_district(ev["venue"], ev["address"])
+            or txt.guess_district(ev["text_raw"], strict=True)
+        )
+
+    # Адрес в сравнимый вид: без города и района, «улица X» → «ул. X».
+    # Благодаря этому одно место из разных источников даёт одинаковый ключ.
+    ev["address"] = txt.normalize_address(ev["address"])
+    ev["venue"] = txt.canonical_venue(ev["venue"])
 
     if not ev["category"]:
         # Ручные события приходят без тегов — им достаётся общая категория,
