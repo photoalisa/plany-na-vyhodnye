@@ -71,6 +71,7 @@ ALIASES = {
     "url": "source_url", "ссылка": "source_url",
     "image": "image_url", "картинка": "image_url", "афиша": "image_url",
     "category": "category", "категория": "category",
+    "tags": "tags", "теги": "tags",
     "age": "age_text", "возраст": "age_text",
     "kind": "kind_hint", "тип": "kind_hint",
 }

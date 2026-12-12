@@ -282,6 +282,15 @@ def esc(value: str) -> str:
     return html.escape(value or "", quote=True)
 
 
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """Склонение после числа: 1 событие, 2 события, 5 событий."""
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
 _SENTENCE_STOP = re.compile(r"[.!?…](?=\s)")
 _ABBREV_TAIL = re.compile(r"(?:\b[а-яёa-z]{1,2}|\bсм|\bдр|\bруб|\bтыс)\.$", re.IGNORECASE)
 
@@ -326,9 +335,13 @@ def date_label(ev: dict, weekend: bool = True) -> str:
     time_part = f", {ev['time']}" if ev["time"] else ""
     days = (ev.get("days") or []) if weekend else []
     if ev["kind"] == "permanent":
-        # Постоянная экспозиция открыта и в будни, поэтому дни выходных в
+        # Постоянное событие открыто и в будни, поэтому дни выходных в
         # подписи не перечисляем: раньше там стояли «в субботу и воскресенье»,
         # и карточка читалась так, будто в другие дни попасть нельзя.
+        # Для экскурсий слово «экспозиция» не подходит — пишем «постоянно»
+        # и, если есть, часы работы.
+        if ev.get("category") == "экскурсия":
+            return "постоянно" + (f", {ev['time']}" if ev["time"] else "")
         return "постоянная экспозиция"
     if not ev["start"]:
         return "дата уточняется"
@@ -811,6 +824,23 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
             f"{esc(release_label(release))}</time></p>\n"
         )
 
+    # Сводка отвечает на вопрос «что тут есть» до первого экрана: человек видит
+    # объём каталога и бесплатное, а не только заголовок. Считается из данных,
+    # поэтому не расходится с карточками.
+    summary_html = ""
+    if path == "" and events:
+        free = sum(1 for ev in events if ev["flags"].get("free"))
+        shows = sum(1 for ev in events if ev.get("category") == "выставка")
+        in_region = sum(1 for ev in events if ev["flags"].get("outside"))
+        sep = "\u00a0· "
+        summary_html = (
+            f'  <p class="summary"><b>{len(events)}</b> '
+            f"{plural(len(events), 'событие', 'события', 'событий')}{sep}из них "
+            f'<b>{free}</b> бесплатных{sep}<b>{shows}</b> '
+            f"{plural(shows, 'выставка', 'выставки', 'выставок')}{sep}"
+            f'<b>{in_region}</b> в области</p>\n'
+        )
+
     controls = ""
     if show_filters:
         # Дни и счётчик — первая строка, остальные фильтры — вторая: так на
@@ -893,7 +923,7 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
     <div class="intro__text">
   <h1>{esc(h1 or title)}</h1>
   <p class="lead">{esc(lead)}</p>
-{release_html}
+{summary_html}{release_html}
     </div>
   {offer_block()}
   </div>
@@ -1423,6 +1453,8 @@ h2{font-size:20px;margin:32px 0 12px}
 .lead{color:var(--muted);margin:0 0 22px;max-width:62ch}
 .release{color:var(--muted);font-size:13px;margin:-14px 0 18px}
 .release time{font-variant-numeric:tabular-nums}
+.summary{color:var(--muted);font-size:15px;margin:0 0 18px;font-variant-numeric:tabular-nums}
+.summary b{color:var(--ink);font-weight:600}
 .controls{position:sticky;top:0;background:var(--bg);padding:12px 0;z-index:5;
   display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line)}
 .controls__row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
