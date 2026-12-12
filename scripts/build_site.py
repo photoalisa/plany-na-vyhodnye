@@ -1318,10 +1318,9 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
                     "и прогулки. Адреса, ссылки на организаторов, есть бесплатные и для детей.",
         lead="Анонсы выставок, лекций, концертов и прогулок. Каждое событие ведёт на источник — там актуальная информация о мероприятии.",
         events=events, all_events=events, path="",
-        # Дата в заголовке не должна разрываться по строке на телефоне:
-        # пробел перед месяцем неразрывный, после тире стоит склейка.
-        # Год стоит только в шапке: в первом экране он повторялся дважды.
-        h1="Куда пойти на выходных, " + weekend_label().replace(" ", "\u00a0").replace("–", "–\u2060"),
+        # Дату выходных показывает шапка: в заголовке она стояла второй раз
+        # и на телефоне занимала строку, которую заголовок не возвращает.
+        h1="Куда пойти на выходных",
         release=release,
     ))
 
@@ -1544,13 +1543,21 @@ select{border:1px solid var(--line);background:transparent;color:var(--ink);bord
 .card__meta-row--muted{color:var(--muted);font-weight:500}
 .card__icon{flex:0 0 auto;margin-top:1px}
 .card__title{margin:0;font-size:18px;line-height:1.28;letter-spacing:-.005em}
-.card__text{margin:0;font-size:15px;color:var(--muted);flex:1}
-/* Свёрнутое описание: кнопка нужна только там, где текст не влезает. */
-.card__more{display:none;align-self:flex-start;margin-top:2px;padding:4px 0;
+/* Описание события свёрнуто до трёх строк на любом экране: карточки в ряду
+   одной высоты, а полный текст открывается кнопкой под ним. Высоту не
+   растягиваем: пустая полоса под обрезанным текстом выглядела как дыра,
+   поэтому цену и ссылку к низу прижимает margin-top:auto. */
+.card__text{margin:0;font-size:15px;color:var(--muted);
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card__text.is-open{display:block;overflow:visible;-webkit-line-clamp:unset}
+/* Кнопка нужна только там, где текст не влезает: показывает её скрипт
+   по замеру высоты. */
+.card__more{display:inline-flex;align-items:center;align-self:flex-start;
+  margin-top:2px;padding:4px 0;min-height:32px;
   border:0;background:none;color:var(--accent);font:inherit;font-size:14px;
   font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .card__more[hidden]{display:none}
-.card__price{margin:0;font-size:14px;font-weight:600}
+.card__price{margin:auto 0 0;font-size:14px;font-weight:600}
 /* Ссылка — цель для пальца: не меньше 44 px по высоте, иначе на телефоне
    в неё сложно попасть. */
 .card__link{display:inline-flex;align-items:center;gap:6px;min-height:44px;
@@ -1584,12 +1591,10 @@ footer{margin-top:32px;color:var(--muted);font-size:13px}
      страница теряет структуру для поиска и скринридера. */
   .intro h1{position:absolute;width:1px;height:1px;margin:-1px;padding:0;
     overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-  /* Описание события свёрнуто до двух строк: карточка занимает полтора
-     экрана телефона. */
-  .card__text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-    overflow:hidden}
-  .card__text.is-open{display:block;overflow:visible;-webkit-line-clamp:unset}
-  .card__more{display:inline-flex;align-items:center;min-height:32px}
+  /* На телефоне описание свёрнуто до двух строк: карточка занимает полтора
+     экрана телефона. Кнопка «Показать полностью» уже включена базовыми
+     стилями, здесь только уменьшаем высоту. */
+  .card__text{-webkit-line-clamp:2}
   /* На телефоне ссылка выглядит кнопкой во всю ширину: видно, что она
      нажимается, и промахнуться сложнее. */
   .card__link{justify-content:center;width:100%;min-height:48px;margin-top:2px;
@@ -2046,22 +2051,15 @@ if (toTopBtn) {
 // Время идёт: страница, открытая в браузере весь вечер, должна сама убрать
 // событие, которое только что закончилось.
 setInterval(apply, 60000);
-// Телефон: описание события свёрнуто до двух строк. Кнопка нужна только
-// там, где текст не влезает, поэтому показываем её по замеру, а не всем.
+// Описание события свёрнуто, а кнопка нужна только там, где текст не влезает:
+// показываем её по замеру, а не всем карточкам. Порог строк разный — на
+// телефоне две, на широком экране три, — но замер один и тот же.
 const moreButtons = [...document.querySelectorAll('.card__more')];
-const narrow = window.matchMedia('(max-width: 640px)');
 
 function syncMore() {
   moreButtons.forEach(btn => {
     const text = btn.previousElementSibling;
     if (!text || !text.classList.contains('card__text')) return;
-    if (!narrow.matches) {
-      text.classList.remove('is-open');
-      btn.hidden = true;
-      btn.textContent = 'Показать полностью';
-      btn.removeAttribute('aria-expanded');
-      return;
-    }
     if (text.classList.contains('is-open')) { btn.hidden = false; return; }
     btn.hidden = text.scrollHeight <= text.clientHeight + 4;
   });
@@ -2077,13 +2075,12 @@ moreButtons.forEach(btn => btn.addEventListener('click', () => {
 
 syncMore();
 // Пересчитываем и на изменение размера: смена ориентации телефона и
-// разворот окна на компьютере не всегда приходят событием matchMedia.
+// разворот окна меняют число строк в карточке.
 let moreTimer;
 window.addEventListener('resize', () => {
   clearTimeout(moreTimer);
   moreTimer = setTimeout(syncMore, 150);
 });
-narrow.addEventListener('change', syncMore);
 
 """
 
