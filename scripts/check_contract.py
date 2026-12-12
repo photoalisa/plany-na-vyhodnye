@@ -327,6 +327,25 @@ def check_data(header: list[str], rows: list[dict], label: str) -> None:
     if no_district:
         note(f"без района: {no_district} — фильтр по районам их не находит")
 
+    # Гео и район противоречат друг другу: событие области с новосибирским
+    # районом уводит его в неверный фильтр, а событие Новосибирска без флага
+    # «за городом» пропадает из подборки области.
+    geo_clash = []
+    for row in rows:
+        geo = (row.get("geo_area") or "Новосибирск").strip()
+        district = (row.get("district") or "").strip()
+        outside = (row.get("is_outside_city") or "").strip().upper() == "TRUE"
+        if geo != "Новосибирск" and (district or not outside):
+            geo_clash.append((row.get("title") or "", geo, district, outside))
+        elif geo == "Новосибирск" and outside:
+            geo_clash.append((row.get("title") or "", geo, district, outside))
+    if geo_clash:
+        sample = geo_clash[0]
+        fail(f"гео и район расходятся: {len(geo_clash)} — например «{sample[0][:40]}»: "
+             f"гео {sample[1]}, район {sample[2] or '—'}, за городом {sample[3]}")
+    else:
+        ok("гео, район и флаг «за городом» согласованы")
+
     no_image = sum(1 for row in rows if (row.get("image_ok") or "").strip().upper() != "TRUE")
     if no_image:
         note(f"без афиши: {no_image}")
