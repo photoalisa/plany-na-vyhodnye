@@ -968,7 +968,7 @@ def header_html() -> str:
         '<span class="brand__name">Планы на выходные</span>'
         '<span class="brand__city">Новосибирск и область</span>'
         "</span></a>"
-        f'<span class="weekend">{esc(weekend_label())}</span>'
+        f'<span class="weekend">{esc(weekend_label(with_year=True))}</span>'
     )
 
 
@@ -1320,7 +1320,8 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
         events=events, all_events=events, path="",
         # Дата в заголовке не должна разрываться по строке на телефоне:
         # пробел перед месяцем неразрывный, после тире стоит склейка.
-        h1="Куда пойти на выходных, " + weekend_label(with_year=True).replace(" ", "\u00a0").replace("–", "–\u2060"),
+        # Год стоит только в шапке: в первом экране он повторялся дважды.
+        h1="Куда пойти на выходных, " + weekend_label().replace(" ", "\u00a0").replace("–", "–\u2060"),
         release=release,
     ))
 
