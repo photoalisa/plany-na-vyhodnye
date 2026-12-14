@@ -58,7 +58,11 @@ _RE_TIME_RANGE = re.compile(
     r"(?<!\d)(\d{1,2}):(\d{2})\s*(?:-|–|—|до)\s*(\d{1,2}):(\d{2})(?!\d)"
 )
 _RE_NEAR = re.compile(r"ближайшее:\s*(\d{1,2})\.(\d{1,2})", re.IGNORECASE)
-_RE_WEEKDAY = re.compile(r"кажд\w*\s+(?:по\s+)?(суббот|воскресень|пятниц|понедельник|вторник|сред)", re.IGNORECASE)
+_RE_WEEKDAY = re.compile(
+    r"(?:кажд\w*\s+(?:по\s+)?|по\s+)"
+    r"(суббот|воскресень|пятниц|понедельник|вторник|сред)",
+    re.IGNORECASE,
+)
 _RE_PERMANENT = re.compile(r"постоянн", re.IGNORECASE)
 _RE_RECURRING = re.compile(
     r"(кажд\w+|по\s+(субботам|воскресеньям|выходным)|ежедневно|еженедельно|ежегодно)",
