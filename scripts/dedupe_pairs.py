@@ -55,6 +55,27 @@ PAIRS: list[tuple[str, str, str]] = [
      "Бердск, «Листая Книгу памяти»: программа идёт внутри этой экспозиции"),
     ("f7ed7aaf220d133f", "e0c833547d27e27e",
      "Музей связи: выставка и экскурсия по ней, одна экспозиция"),
+
+    # Дубли выпуска 19–20 декабря 2026.
+    ("fe9387704e8179cb", "0dfc636eb612c316",
+     "«Дёрн»: у ручной карточки время, адрес, бесплатный вход и живой текст, у ТИЦ — заглушка"),
+    ("73752297c75d518d", "ab11b06662d17c99",
+     "«Рождественская история»: у ЦК19 время, цена и возраст, у Культуры НСК нет времени и цены"),
+    ("6a70233fb83fcb4e", "0bcebe64e611dc37",
+     "Усадьба Деда Мороза: у ручной карточки точный адрес парка, у НаДвижа «Глобус, Бугринский мост»"),
+    ("2178fa50e8f2bf23", "b9a86a98ad23798b",
+     "«Творцы атомного века»: у музея цена, возраст и нормальное название, у Культуры НСК битые буквы"),
+]
+
+# Агрегаторы и общие анонсы, которые заменены отдельными карточками:
+# (убрать, почему)
+DROPS: list[tuple[str, str]] = [
+    ("426918e03e00a135",
+     "«Открытие ёлок в парках»: общий анонс пяти площадок, отдельные карточки уже есть"),
+    ("d8b28ccb61366761",
+     "«Техно-сказка»: общий анонс, 19.12 остаётся карточка парка «Затулинский»"),
+    ("0def1420d74a83c4",
+     "«Нейро-Дед»: общий анонс на два дня, 19.12 и 20.12 уже закрыты отдельными карточками"),
 ]
 
 # Правки в оставляемых строках: (id, {поле: значение})
@@ -66,6 +87,11 @@ FIXES: dict[str, dict[str, str]] = {
         "geo_area": "Сузун",
         "district": "",
         "is_outside_city": "TRUE",
+    },
+    # Концерт в ЦК19 был ошибочно отнесён к выставкам.
+    "73752297c75d518d": {
+        "category": "концерт",
+        "tags": "концерты",
     },
 }
 
@@ -144,6 +170,27 @@ def main(argv: list[str]) -> int:
             "source": cell(d_idx, "source"),
         })
 
+    for drop, why in DROPS:
+        if drop not in by_id:
+            missing.append(drop)
+            continue
+        d_idx = by_id[drop]
+        print(f"{cell(d_idx, 'title')[:52]:54} <- общий анонс, убираем")
+        print(f"    {why}")
+        if cell(d_idx, "status") != "active":
+            print("    [!] строка не active — пропускаю")
+            continue
+        body.append({
+            "range": f"{sheets._col_letter(idx['status'] + 1)}{d_idx}",
+            "values": [["archived"]],
+        })
+        hidden_rows.append({
+            "id": drop,
+            "source_url": cell(d_idx, "source_url"),
+            "title": cell(d_idx, "title"),
+            "source": cell(d_idx, "source"),
+        })
+
     for keep, values in FIXES.items():
         if keep not in by_id:
             continue
@@ -152,12 +199,12 @@ def main(argv: list[str]) -> int:
                 "range": f"{sheets._col_letter(idx[name] + 1)}{by_id[keep]}",
                 "values": [[value]],
             })
-        print(f"[i] правка адреса: {keep} -> {values['venue']}, {values['address']}")
+        print(f"[i] правка полей: {keep} -> {', '.join(values)}")
 
     if missing:
         print(f"[!] не нашлись в таблице: {', '.join(missing)}")
 
-    print(f"\nк записи: ячеек {len(body)}, пар {len(hidden_rows)}")
+    print(f"\nк записи: ячеек {len(body)}, дублей {len(hidden_rows)}")
     if not apply:
         print("[i] Это предпросмотр. Повтори с --apply, чтобы записать.")
         return 0

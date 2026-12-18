@@ -53,7 +53,7 @@ def main(argv: list[str]) -> int:
             )
             # Точное совпадение названия — дубль даже при разных названиях
             # площадки: агрегатор пишет её по-своему.
-            close = text.similar(norm, o_norm) >= RATIO
+            close = text.similar(norm, o_norm) >= RATIO or text.same_words(norm, o_norm)
             prefix = bool(time_text) and time_text == o_time and sheets._prefix_clash(norm, o_norm)
             if not (same_venue and (close or prefix)):
                 continue

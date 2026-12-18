@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import importlib
 import importlib.util
 import re
@@ -232,6 +233,73 @@ def read_sheet() -> tuple[list[str], list[dict]] | None:
     return header, rows
 
 
+def _col_letter(n: int) -> str:
+    letters = ""
+    while n:
+        n, rem = divmod(n - 1, 26)
+        letters = chr(65 + rem) + letters
+    return letters
+
+
+def autofill_ids() -> int:
+    """Проставляет id строкам без ключа, чтобы они не выпадали из работы.
+
+    Без id строка не попадает ни в индекс дедупликации (`_load_index` смотрит
+    первую колонку), ни в сборку сайта, а контракт считает это ошибкой и
+    останавливает публикацию. Правило совпадает с остальным проектом: у ручных
+    строк ключ включает дату, время и площадку (в одной площадке бывают
+    одноимённые события в разные дни), у парсерных — источник, ссылку и
+    название. Возвращает число заполненных строк.
+    """
+    import gspread
+
+    client = gspread.service_account(filename=sheets.CREDENTIALS)
+    client.set_timeout(sheets.SHEETS_TIMEOUT)
+    book = client.open(sheets.SHEET_NAME)
+    titles = {ws.title: ws for ws in book.worksheets()}
+    worksheet = titles.get(sheets.DATA_TAB) or book.sheet1
+    values = worksheet.get_all_values()
+    if not values:
+        return 0
+
+    header = [str(cell).strip() for cell in values[0]]
+    idx = {name: i for i, name in enumerate(header)}
+    id_col = idx.get("id")
+    if id_col is None:
+        return 0
+
+    def val(row: list[str], name: str) -> str:
+        i = idx.get(name)
+        return (row[i] if i is not None and i < len(row) else "") or ""
+
+    used = {(row[id_col] if id_col < len(row) else "").strip() for row in values[1:]}
+    used.discard("")
+
+    updates = []
+    for rn, row in enumerate(values[1:], start=2):
+        if not any(str(cell).strip() for cell in row):
+            continue
+        if (row[id_col] if id_col < len(row) else "").strip():
+            continue
+        source = val(row, "source").strip()
+        if source == "Вручную":
+            key = "|".join([val(row, c).strip() for c in
+                            ("source", "source_url", "title", "date_start", "time_text", "venue")])
+        else:
+            key = "|".join([val(row, c).strip() for c in ("source", "source_url", "title")])
+        nid = hashlib.md5(key.encode("utf-8")).hexdigest()[:16]
+        base, n = nid, 2
+        while nid in used:
+            nid = hashlib.md5(f"{key}|{n}".encode("utf-8")).hexdigest()[:16]
+            n += 1
+        used.add(nid)
+        updates.append({"range": f"{_col_letter(id_col)}{rn}", "values": [[nid]]})
+
+    if updates:
+        worksheet.batch_update(updates, value_input_option="USER_ENTERED")
+    return len(updates)
+
+
 def read_csv(path: Path) -> tuple[list[str], list[dict]] | None:
     if not path.exists():
         return None
@@ -355,6 +423,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Проверка контракта проекта")
     parser.add_argument("--sheet", action="store_true", help="читать таблицу из Google")
     parser.add_argument("--csv", help="читать выгрузку из файла")
+    parser.add_argument("--autofill", action="store_true",
+                        help="проставить id строкам без ключа (только с --sheet)")
     parser.add_argument("--strict", action="store_true", help="предупреждения считать ошибками")
     args = parser.parse_args()
 
@@ -367,6 +437,19 @@ def main() -> int:
     check_contract_doc()
 
     data = None
+    if args.autofill:
+        if not args.sheet:
+            note("--autofill работает только вместе с --sheet, пропускаю")
+        else:
+            try:
+                filled = autofill_ids()
+                if filled:
+                    ok(f"проставлено id строкам без ключа: {filled}")
+                else:
+                    ok("строк без id нет")
+            except Exception as error:  # noqa: BLE001
+                fail(f"автозаполнение id не удалось: {type(error).__name__}: {error}")
+
     if args.csv:
         data = read_csv(Path(args.csv))
         if data is None:
