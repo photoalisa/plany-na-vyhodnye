@@ -43,7 +43,11 @@ RUBRICS = [
 NEXT_DATA = re.compile(
     r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL
 )
-CHALLENGE_WAIT = 25.0     # сколько ждём, пока пройдёт проверка браузера
+CHALLENGE_WAIT = 45.0     # сколько ждём, пока пройдёт проверка браузера
+NAV_TIMEOUT_MS = 60_000   # сколько ждём загрузки одной страницы
+NAV_ATTEMPTS = 3          # повторы для страниц списка
+DETAIL_ATTEMPTS = 2       # повторы для карточки события
+RETRY_PAUSE = 1.0
 PAGE_LIMIT = 100          # ?limit=100 — иначе выставки приходят по 20
 PAUSE = 0.4               # пауза между страницами, чтобы не злить сайт
 NSK_PREFIX = "Новосибирская обл"
@@ -85,6 +89,47 @@ def _wait_data(page, timeout: float = CHALLENGE_WAIT) -> str:
         return page.content()
     except Exception:
         return ""
+
+
+def _load_page(page, url: str, *, require_data: bool = True) -> str:
+    """Открывает страницу с повторами и явным таймаутом."""
+    last_error: Exception | None = None
+    for attempt in range(1, NAV_ATTEMPTS + 1):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+            html = _wait_data(page)
+            if not require_data or _payload(html) is not None:
+                return html
+            last_error = RuntimeError("на странице нет __NEXT_DATA__")
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+        print(f"  culture.ru: страница не открылась, попытка "
+              f"{attempt}/{NAV_ATTEMPTS} ({type(last_error).__name__}: {last_error})")
+        if attempt < NAV_ATTEMPTS:
+            time.sleep(RETRY_PAUSE)
+    raise RuntimeError(
+        f"не удалось открыть {url}: {type(last_error).__name__}: {last_error}"
+    ) from last_error
+
+
+def _load_detail(page, item: dict, sat: str, sun: str) -> dict | None:
+    """Открывает карточку события с повтором; сбой одной карточки не роняет источник."""
+    url = _event_url(item)
+    last_error: Exception | None = None
+    for attempt in range(1, DETAIL_ATTEMPTS + 1):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+            return _detail(page, item, sat, sun)
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            print(f"  culture.ru: карточка {item.get('_id')} не открылась, попытка "
+                  f"{attempt}/{DETAIL_ATTEMPTS} ({type(exc).__name__}: {exc})")
+            if attempt < DETAIL_ATTEMPTS:
+                time.sleep(RETRY_PAUSE)
+    raise RuntimeError(
+        f"карточка {item.get('_id')} не открылась: "
+        f"{type(last_error).__name__}: {last_error}"
+    ) from last_error
 
 
 def _event_url(item: dict) -> str:
@@ -216,6 +261,7 @@ def _collect_list(page, sat: str, sun: str) -> tuple[list[dict], dict[int, str]]
     """Проходит все рубрики и отдаёт карточки + id → категория."""
     items: dict[int, dict] = {}
     kinds: dict[int, str] = {}
+    failed_pages = 0
     for rubric, category, tag in RUBRICS:
         page_no = 1
         while True:
@@ -224,8 +270,13 @@ def _collect_list(page, sat: str, sun: str) -> tuple[list[dict], dict[int, str]]
                 f"/seanceStartDate-{sat}/seanceEndDate-{sun}"
                 f"?limit={PAGE_LIMIT}&page={page_no}"
             )
-            page.goto(url, wait_until="domcontentloaded")
-            data = _payload(_wait_data(page)) or {}
+            try:
+                html = _load_page(page, url)
+            except Exception as exc:  # noqa: BLE001
+                failed_pages += 1
+                print(f"  [{rubric}] страница {page_no} пропущена ({type(exc).__name__}: {exc})")
+                break
+            data = _payload(html) or {}
             events = ((data.get("props") or {}).get("pageProps") or {}).get("events") or {}
             batch = events.get("items") or []
             for item in batch:
@@ -245,6 +296,8 @@ def _collect_list(page, sat: str, sun: str) -> tuple[list[dict], dict[int, str]]
             page_no += 1
             time.sleep(PAUSE)
         time.sleep(PAUSE)
+    if failed_pages and not items:
+        raise RuntimeError(f"ни одна рубрика не открылась, ошибок страниц: {failed_pages}")
     return list(items.values()), kinds
 
 
@@ -267,16 +320,20 @@ def _fetch_playwright() -> list[dict]:
         )
         page = context.new_page()
         # Проверку браузера проходим один раз на любой странице сайта.
-        page.goto(f"{BASE}/afisha/{LOCALE}", wait_until="domcontentloaded")
-        _wait_data(page)
+        _load_page(page, f"{BASE}/afisha/{LOCALE}")
 
         items, _ = _collect_list(page, sat, sun)
         print(f"  culture.ru: уникальных событий в выдаче {len(items)}")
 
         detail_page = context.new_page()
+        failed_details = 0
         for number, item in enumerate(items, 1):
-            detail_page.goto(_event_url(item), wait_until="domcontentloaded")
-            detail = _detail(detail_page, item, sat, sun)
+            try:
+                detail = _load_detail(detail_page, item, sat, sun)
+            except Exception as exc:  # noqa: BLE001
+                failed_details += 1
+                print(f"  culture.ru: карточка {number}/{len(items)} пропущена ({exc})")
+                continue
             time.sleep(PAUSE)
             if not detail or not detail["seances"]:
                 continue
@@ -308,14 +365,11 @@ def _fetch_playwright() -> list[dict]:
 
         browser.close()
 
-    print(f"  culture.ru: на выходные {sat}—{sun} собрано {len(out)}")
+    print(f"  culture.ru: на выходные {sat}—{sun} собрано {len(out)}, "
+          f"пропущено карточек {failed_details}")
     return out
 
 
 def fetch() -> list[dict]:
-    """Никогда не роняет общий прогон: нет браузера — источник просто пропущен."""
-    try:
-        return quality.check("Культура.РФ", _fetch_playwright())
-    except Exception as exc:  # noqa: BLE001 — Playwright падает по-разному
-        print(f"  culture.ru: источник пропущен ({type(exc).__name__}: {exc})")
-        return quality.check("Культура.РФ", [])
+    """Ошибки не глотаем: collect запишет их в summary и runs."""
+    return quality.check("Культура.РФ", _fetch_playwright())
