@@ -171,6 +171,7 @@ python tests\test_manual_add.py        # разбор ручных событи�
 python tests\test_venue_name.py        # названия площадок
 python tests\test_canonical_venue.py   # сведение написаний
 python tests\test_sheets_upsert.py     # запись в таблицу без дублей
+python tests\test_sort_site.py         # порядок карточек по дням и времени
 python scripts\check_contract.py --sheet   # ожидаемо: 0 ошибок
 ```
 
