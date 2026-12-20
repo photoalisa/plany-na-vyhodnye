@@ -293,7 +293,7 @@ def autofill_ids() -> int:
             nid = hashlib.md5(f"{key}|{n}".encode("utf-8")).hexdigest()[:16]
             n += 1
         used.add(nid)
-        updates.append({"range": f"{_col_letter(id_col)}{rn}", "values": [[nid]]})
+        updates.append({"range": f"{_col_letter(id_col + 1)}{rn}", "values": [[nid]]})
 
     if updates:
         worksheet.batch_update(updates, value_input_option="USER_ENTERED")
