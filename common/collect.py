@@ -283,6 +283,24 @@ def _is_twin(candidate: dict, kept: dict) -> bool:
     ):
         return False
 
+    # Два сеанса одного источника в один день и на одной площадке в разное
+    # время — это разные события, а не дубль. Например, «Как в старину Новый
+    # год встречали» в 16:30 и в 18:30.
+    left_time = (candidate.get("time_text") or "").strip()[:5]
+    right_time = (kept.get("time_text") or "").strip()[:5]
+    if (
+        candidate.get("source") == kept.get("source")
+        and candidate.get("kind") == "one_time"
+        and kept.get("kind") == "one_time"
+        and candidate.get("date_start") == kept.get("date_start")
+        and _place_key(candidate)
+        and _place_key(candidate) == _place_key(kept)
+        and left_time
+        and right_time
+        and left_time != right_time
+    ):
+        return False
+
     # Одна площадка, один день начала и совпадающее описание — это одно событие
     # под разными названиями: у музея выставка называется «Нить времени»,
     # а в городской афише — «Татарский костюм». Названия не пересекаются
