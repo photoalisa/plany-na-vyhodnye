@@ -272,7 +272,10 @@ class SheetStore:
                 or other_venue in venue
                 or textmod.similar(venue, other_venue) >= 0.6
             )
-            if same_venue and textmod.similar(norm, other_norm) >= TWIN_RATIO:
+            if same_venue and (
+                textmod.similar(norm, other_norm) >= TWIN_RATIO
+                or textmod.same_words(norm, other_norm)
+            ):
                 return idx
             # Площадка и агрегатор по-разному договаривают одно название:
             # «Разговорный клуб английского языка для начинающих» и «… Speakify».
@@ -396,15 +399,27 @@ class SheetStore:
                     continue
                 if (sheet_row[i] or "").strip():
                     merged[i] = sheet_row[i]
-            return merged
-        merged = list(new_row)
-        for i, col in enumerate(COLUMNS):
-            if col in SERVICE_COLUMNS or i >= len(sheet_row) or i >= len(base_row):
-                continue
-            current = (sheet_row[i] or "").strip()
-            before = (base_row[i] or "").strip()
-            if current and current != before:
-                merged[i] = sheet_row[i]
+        else:
+            merged = list(new_row)
+            for i, col in enumerate(COLUMNS):
+                if col in SERVICE_COLUMNS or i >= len(sheet_row) or i >= len(base_row):
+                    continue
+                current = (sheet_row[i] or "").strip()
+                before = (base_row[i] or "").strip()
+                if current and current != before:
+                    merged[i] = sheet_row[i]
+        # У филиала за городом района города нет. Пустая ячейка считается
+        # сбросом к значению парсера, поэтому очищенный вручную район
+        # возвращался при каждом прогоне (Сузун, Бердск). Гео, выбранное
+        # человеком, важнее района из парсера.
+        geo_i = COLUMNS.index("geo_area")
+        outside_i = COLUMNS.index("is_outside_city")
+        district_i = COLUMNS.index("district")
+        if len(merged) > max(geo_i, outside_i, district_i):
+            geo = (merged[geo_i] or "").strip()
+            outside = (merged[outside_i] or "").strip().upper() == "TRUE"
+            if outside or (geo and geo != "Новосибирск"):
+                merged[district_i] = ""
         return merged
 
     def _remember_base(self, row: list) -> None:
