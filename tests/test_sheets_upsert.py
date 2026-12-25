@@ -222,6 +222,28 @@ def main() -> int:
     assert len(fake.data) == before + 2, f"страниц со ссылкой: {len(fake.data) - before}"
     print(f"[ok] общая страница у двух источников: добавлено {same_page['new']} строки")
 
+    # Сузун: парсер приносит новосибирский адрес и район, в таблице стоит
+    # ручная правка «за городом» с пустым районом. Пустая ячейка не должна
+    # возвращать «Центральный» при каждом следующем прогоне.
+    old_row = [""] * len(sheets.COLUMNS)
+    new_row = [""] * len(sheets.COLUMNS)
+    for row, values in (
+        (old_row, dict(source="НаДвиж", title="Выставка Дети Неба в Сузуне",
+                       venue="Музей сибирской народной иконы", address="ул. Калинина, 7",
+                       district="", geo_area="Сузун", is_outside_city="TRUE")),
+        (new_row, dict(source="НаДвиж", title="Выставка Дети Неба в Сузуне",
+                       venue="Новосибирский краеведческий музей", address="Красный проспект, 23",
+                       district="Центральный", geo_area="Новосибирск", is_outside_city="FALSE")),
+    ):
+        for key, value in values.items():
+            row[sheets.COLUMNS.index(key)] = value
+    base_row = list(new_row)
+    merged = store._merge_row(new_row, old_row, base_row)
+    region = merged[sheets.COLUMNS.index("district")]
+    assert region == "", f"район Сузуна вернулся от парсера: {region!r}"
+    assert merged[sheets.COLUMNS.index("geo_area")] == "Сузун"
+    print("[ok] Сузун: ручная пометка «за городом» не получает район Новосибирска")
+
     print("\nВсе проверки пройдены: чтение одно на прогон, дублей нет, обновления работают.")
     return 0
 
