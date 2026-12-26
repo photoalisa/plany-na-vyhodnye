@@ -20,8 +20,28 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Tesseract OCR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            tesseract-ocr \
+            tesseract-ocr-rus \
+            tesseract-ocr-eng \
+            libtesseract-dev \
+            libleptonica-dev \
+            build-essential \
+            pkg-config
+
       - name: Зависимости
         run: pip install -r requirements.txt
+
+      - name: Модели Tesseract
+        run: |
+          mkdir -p scripts/tessdata
+          curl -fsSL -o scripts/tessdata/rus.traineddata \
+            https://github.com/tesseract-ocr/tessdata_fast/raw/main/rus.traineddata
+          curl -fsSL -o scripts/tessdata/eng.traineddata \
+            https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
 
       - name: Браузер для МЕГИ
         continue-on-error: true
@@ -30,6 +50,14 @@ jobs:
       - name: Парсинг в CSV
         continue-on-error: true
         run: python parser_main.py --csv
+
+      - name: OCR афиш (кандидаты, без записи в таблицу)
+        if: always()
+        continue-on-error: true
+        run: |
+          python scripts/download_ocr_posters.py
+          python scripts/mfk_poster_ocr.py
+          python scripts/park_poster_ocr.py
 
       - name: Таблица по источникам
         if: always()
@@ -61,4 +89,6 @@ jobs:
             out/summary.json
             out/nsk_weekend.csv
             parse.log
+            out/mfk-poster-ocr-2026-12.json
+            out/park-poster-ocr-2026-12.json
           if-no-files-found: warn
