@@ -244,6 +244,39 @@ def main() -> int:
     assert merged[sheets.COLUMNS.index("geo_area")] == "Сузун"
     print("[ok] Сузун: ручная пометка «за городом» не получает район Новосибирска")
 
+    # Текст карточки, исправленный вручную, не затирается следующими
+    # прогонами парсера и не зависит от снимка parsed.
+    text_fake = FakeSheet()
+    text_store = make_store(text_fake)
+    manual_url = "https://cc19.ru/product/manual-short/"
+    first = text_store.upsert([event(text_short="Текст от парсера для карточки.",
+                                     source_url=manual_url)])
+    assert first["new"] == 1, first
+    short_i = sheets.COLUMNS.index("text_short")
+    edited = "Ручной текст карточки, который нельзя менять парсером."
+    text_fake.data[1][short_i] = edited
+    second = text_store.upsert([event(text_short="Новый вариант от парсера.",
+                                      source_url=manual_url)])
+    assert second["new"] == 0, second
+    assert text_fake.data[1][short_i] == edited, text_fake.data[1][short_i]
+    print(f"[ok] text_short: ручная правка сохранена при следующем прогоне парсера")
+
+    # Если ячейку очистили, парсер снова заполняет её своим вариантом.
+    text_fake.data[1][short_i] = ""
+    text_store._load_index()
+    text_store.upsert([event(text_short="Заполнено парсером.", source_url=manual_url)])
+    assert text_fake.data[1][short_i] == "Заполнено парсером.", text_fake.data[1][short_i]
+    print("[ok] text_short: пустая ячейка заполняется парсером")
+
+    # Слияние без снимка parsed тоже сохраняет непустой текст из таблицы.
+    old_row = [""] * len(sheets.COLUMNS)
+    new_row = [""] * len(sheets.COLUMNS)
+    old_row[short_i] = "Ручной текст без снимка."
+    new_row[short_i] = "Текст парсера без снимка."
+    merged = text_store._merge_row(new_row, old_row, None)
+    assert merged[short_i] == "Ручной текст без снимка.", merged[short_i]
+    print("[ok] text_short: без снимка parsed текст из таблицы тоже сохраняется")
+
     print("\nВсе проверки пройдены: чтение одно на прогон, дублей нет, обновления работают.")
     return 0
 
