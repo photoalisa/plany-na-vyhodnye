@@ -193,8 +193,10 @@ def main(argv: list[str]) -> int:
                 "values": [[value]],
             })
         # У карточки площадки часто стоит заглушка «Событие музея: «…»»,
-        # а у агрегатора — живой абзац. Заглушку меняем на текст.
-        if len(cell(k_idx, "text_short")) < 100:
+        # а у агрегатора — живой абзац. Заменяем только пустой текст или
+        # такую заглушку: короткий текст, написанный человеком, не трогаем.
+        current_short = cell(k_idx, "text_short").strip()
+        if not current_short or current_short.startswith("Событие "):
             for name in ("text_raw", "text_short"):
                 value = cell(d_idx, name).strip()
                 if value:
