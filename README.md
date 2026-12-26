@@ -124,6 +124,9 @@ scripts/refresh_images.py перепроверка афиш после прог�
 scripts/manual_add.py     ручные события из content/manual/*.txt
 scripts/build_contract.py контракт проекта (КОНТРАКТ.md) из кода
 scripts/check_contract.py проверка: код, документы и таблица сходятся
+scripts/download_ocr_posters.py  скачивание афиш-картинок «Сан Сити» и парков
+scripts/mfk_poster_ocr.py        OCR декабрьской афиши МФК «Сан Сити» → JSON-кандидаты
+scripts/park_poster_ocr.py       OCR афиш парков → JSON-кандидаты, без записи в таблицу
 scripts/readme_card.py    карточка для README без даты (static/readme-card.png)
 scripts/hero_engraving.ps1 гравюры первого экрана корневой страницы из src/hero-refs
 tests/*.py                тесты: цена, цена со страницы, ручные события, площадки, upsert
