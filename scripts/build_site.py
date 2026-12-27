@@ -36,6 +36,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from common import articles as articles_store  # noqa: E402
+from common import dates as date_rules  # noqa: E402
 from common import sheets as sheets_store  # noqa: E402
 from common.address import postal_address  # noqa: E402
 from common.closures import ClosureStore  # noqa: E402
@@ -207,13 +208,16 @@ def weekend_of(today: date) -> tuple[date, date]:
     return sat, sat + timedelta(days=1)
 
 
-def on_weekend(ev: dict, sat: date, sun: date) -> bool:
+def on_issue(ev: dict, window=None, today: date | None = None) -> bool:
+    """Пересекается ли событие с окном выпуска и ещё не закончилось."""
+    window = window or CURRENT_WINDOW
+    today = today or CURRENT_TODAY
     if ev["kind"] == "permanent" and not ev["start"]:
         return True
     if not ev["start"]:
         return False
     end = ev["end"] or ev["start"]
-    return ev["start"] <= sun and end >= max(sat, date.today())
+    return ev["start"] <= window.end and end >= max(window.start, today)
 
 
 def open_weekdays(ev: dict) -> set[int] | None:
@@ -228,35 +232,22 @@ def open_weekdays(ev: dict) -> set[int] | None:
     return {int(ch) for ch in re.findall(r"\d", raw)}
 
 
-def days_of(ev: dict, sat: date, sun: date) -> list[str]:
-    """В какие из двух дней выходных событие реально идёт.
-
-    Считаем по пересечению периода события с конкретным днём, а не по дате
-    начала: иначе субботний концерт попадал бы в воскресенье, а выставка,
-    идущая весь ноябрь, — только в день открытия.
-    """
+def days_of(ev: dict, window=None) -> list[date]:
+    """Даты окна, когда событие реально доступно."""
+    window = window or CURRENT_WINDOW
     start = ev["start"]
     if ev["kind"] == "permanent" or not start:
-        return ["sat", "sun"]
+        return list(window.days)
     end = ev["end"] or start
-    days = []
-    if start <= sat <= end:
-        days.append("sat")
-    if start <= sun <= end:
-        days.append("sun")
-    return days
+    return [d for d in window.days if start <= d <= end]
 
 
-def event_bounds(ev: dict, sat: date, sun: date) -> tuple[str, str]:
-    """Когда событие начинается и заканчивается — в формате для браузера.
-
-    Время берём из карточки: «19:00» или «19:00–21:00». Если времени нет,
-    событие идёт весь день до 23:59 последнего дня: выставка в воскресенье
-    вечером ещё работает, и прятать её рано.
-    """
-    days = ev.get("days") or ["sat", "sun"]
-    first = sat if "sat" in days else sun
-    last = sun if "sun" in days else sat
+def event_bounds(ev: dict, window=None) -> tuple[str, str]:
+    """Когда событие начинается и заканчивается — в формате для браузера."""
+    window = window or CURRENT_WINDOW
+    raw_days = ev.get("days") or [d.isoformat() for d in window.days]
+    dates = sorted(date.fromisoformat(d) for d in raw_days)
+    first, last = dates[0], dates[-1]
 
     times = re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", ev.get("time") or "")
     if not times:
@@ -265,14 +256,10 @@ def event_bounds(ev: dict, sat: date, sun: date) -> tuple[str, str]:
 
     sh, sm = int(times[0][0]), int(times[0][1])
     eh, em = int(times[-1][0]), int(times[-1][1])
-    # Одно время начала без окончания: час — типичная длина лекции или встречи.
-    # Два часа держали карточку в выдаче слишком долго после начала события.
     minutes = eh * 60 + em + (60 if len(times) == 1 else 0)
     end_day = last
     if minutes >= 24 * 60:
         end_day, minutes = last + timedelta(days=1), minutes % (24 * 60)
-    # Смещение обязательно: без него браузер посетителя считает прошедшее
-    # по своей зоне и скрывает события не в то время.
     return (f"{first.isoformat()}T{sh:02d}:{sm:02d}:00+07:00",
             f"{end_day.isoformat()}T{minutes // 60:02d}:{minutes % 60:02d}:00+07:00")
 
@@ -326,47 +313,38 @@ def cut_text(value: str, limit: int = 240) -> str:
 
 
 def date_label(ev: dict, weekend: bool = True) -> str:
-    """Дата в карточке.
-
-    На страницах выходных показываем только те дни, когда событие реально
-    идёт: «7 ноября, сб», «8 ноября, вс» или «7–8 ноября». Период источника
-    («1 ноя – 30 ноя») в подборке на выходные только сбивает с толку.
-    """
+    """Дата в карточке по реальным дням окна."""
     time_part = f", {ev['time']}" if ev["time"] else ""
     days = (ev.get("days") or []) if weekend else []
     if ev["kind"] == "permanent":
-        # Постоянное событие открыто и в будни, поэтому дни выходных в
-        # подписи не перечисляем: раньше там стояли «в субботу и воскресенье»,
-        # и карточка читалась так, будто в другие дни попасть нельзя.
-        # Для экскурсий слово «экспозиция» не подходит — пишем «постоянно»
-        # и, если есть, часы работы.
         if ev.get("category") == "экскурсия":
             return "постоянно" + (f", {ev['time']}" if ev["time"] else "")
         return "постоянная экспозиция"
     if not ev["start"]:
         return "дата уточняется"
     if ev["kind"] == "recurring":
-        # «Каждую неделю» не отвечает на вопрос «а в какой день?». Событие
-        # повторяется в конкретные дни, их и называем.
-        if days == ["sat"]:
-            return "каждую субботу" + time_part
-        if days == ["sun"]:
-            return "каждое воскресенье" + time_part
         if days:
-            return "каждые выходные" + time_part
-        return "по выходным" + time_part
+            ds = [date.fromisoformat(d) for d in days]
+            wd = {d.weekday() for d in ds}
+            if wd == {5}:
+                return "каждую субботу" + time_part
+            if wd == {6}:
+                return "каждое воскресенье" + time_part
+            if wd and wd <= {5, 6}:
+                return "каждые выходные" + time_part
+            if len(ds) >= 5:
+                return "ежедневно" + time_part
+            return "по расписанию" + time_part
+        return ("по выходным" if getattr(CURRENT_WINDOW, "kind", "weekend") == "weekend" else "по расписанию") + time_part
 
-    days = (ev.get("days") or []) if weekend else []
     if days:
-        sat, sun = CURRENT_WEEKEND
-        time_part = f", {ev['time']}" if ev["time"] else ""
-        if days == ["sat"]:
-            return f"{sat.day} {MONTHS[sat.month - 1]}, сб{time_part}"
-        if days == ["sun"]:
-            return f"{sun.day} {MONTHS[sun.month - 1]}, вс{time_part}"
-        if sat.month == sun.month:
-            return f"{sat.day}–{sun.day} {MONTHS[sat.month - 1]}{time_part}"
-        return f"{sat.day} {MONTHS[sat.month - 1]} – {sun.day} {MONTHS[sun.month - 1]}{time_part}"
+        ds = sorted(date.fromisoformat(d) for d in days)
+        if len(ds) == 1:
+            d = ds[0]
+            return f"{d.day} {MONTHS[d.month - 1]}, {WEEKDAYS[d.weekday()]}{time_part}"
+        if ds[0].month == ds[-1].month:
+            return f"{ds[0].day}–{ds[-1].day} {MONTHS[ds[-1].month - 1]}{time_part}"
+        return f"{ds[0].day} {MONTHS[ds[0].month - 1]} – {ds[-1].day} {MONTHS[ds[-1].month - 1]}{time_part}"
 
     if not ev["end"] or ev["end"] == ev["start"]:
         return f"{ev['start'].day} {MONTHS_SHORT[ev['start'].month - 1]}, {WEEKDAYS[ev['start'].weekday()]}"
@@ -374,27 +352,23 @@ def date_label(ev: dict, weekend: bool = True) -> str:
 
 
 def sort_key(ev: dict):
-    """День выходных → время → название; постоянные в конце.
-
-    Суббота и воскресенье идут отдельными группами, события на оба дня —
-    после них, чтобы подписи «19–20 декабря» не перемежались с однодневными.
-    Повторяющиеся события встают в свой день по времени вместе с разовыми,
-    а не отдельным блоком. События без времени уходят в конец своей группы.
-    """
+    """Дата первого доступного дня → время → название; постоянные в конце."""
     days = ev.get("days") or []
+    title = ev.get("title") or ""
+    time_text = ev.get("time") or "99:99"
     if ev.get("kind") == "permanent":
-        group = 3
-    elif "sat" in days and "sun" not in days:
-        group = 0
-    elif "sun" in days and "sat" not in days:
-        group = 1
-    else:
-        group = 2
-    return (
-        group,
-        ev.get("time") or "99:99",
-        ev.get("title") or "",
-    )
+        return ("9999", 0, time_text, title)
+    # Совместимость со старыми тестами/данными, где дни записаны как sat/sun.
+    if any(d in ("sat", "sun") for d in days):
+        if "sat" in days and "sun" not in days:
+            return ("0000", 0, time_text, title)
+        if "sun" in days and "sat" not in days:
+            return ("0001", 0, time_text, title)
+        return ("0002", 0, time_text, title)
+    if days:
+        ds = sorted(days)
+        return (ds[0], 1 if len(ds) > 1 else 0, time_text, title)
+    return ("9998", 0, time_text, title)
 
 
 def _poster_html(ev: dict) -> str:
@@ -517,14 +491,18 @@ def chips_html(active: str = "", events: list[dict] | None = None,
 
 
 def day_chips_html() -> str:
-    # Три состояния: «Оба дня» по умолчанию, «Суббота» и «Воскресенье».
-    # В воскресенье суббота уже прошла: остаётся один день, а «Оба дня»
-    # скрывается, иначе кнопка обещала бы то, чего в выдаче нет.
-    return (
-        '<button class="chip" data-day="all" aria-pressed="true">Оба дня</button>'
-        '<button class="chip" data-day="sat" aria-pressed="false">Суббота</button>'
-        '<button class="chip" data-day="sun" aria-pressed="false">Воскресенье</button>'
-    )
+    window = CURRENT_WINDOW
+    all_label = "Оба дня" if window.kind == "weekend" else "Все дни"
+    parts = [f'<button class="chip" data-day="all" aria-pressed="true">{all_label}</button>']
+    if window.is_holidays:
+        parts.append('<button class="chip" data-day="near" aria-pressed="false" hidden>Сегодня и завтра</button>')
+    for d in window.days:
+        if window.kind == "weekend" and len(window.days) == 2:
+            label = "Суббота" if d.weekday() == 5 else "Воскресенье"
+        else:
+            label = f"{d.day} {MONTHS_SHORT[d.month - 1]}"
+        parts.append(f'<button class="chip" data-day="{d.isoformat()}" data-date="{d.isoformat()}" aria-pressed="false">{label}</button>')
+    return "".join(parts)
 
 
 def area_names(events: list[dict]) -> list[str]:
@@ -746,7 +724,9 @@ def robots_txt() -> str:
 def llms_txt(events: list[dict], articles: list | None = None) -> str:
     """Короткое описание проекта для ИИ-краулеров и людей."""
     pages = [
-        ("", "Каталог на ближайшие выходные — все события субботы и воскресенья"),
+        ("", ("Каталог на новогодние каникулы — события с 31 декабря по 10 января"
+              if CURRENT_WINDOW.is_holidays else
+              "Каталог на ближайшие выходные — все события субботы и воскресенья")),
         ("besplatno/", "Бесплатно — без билета"),
         ("s-detmi/", "С детьми — можно прийти с ребёнком"),
         ("s-zhivotnymi/", "С животными — куда пускают с питомцем"),
@@ -756,12 +736,12 @@ def llms_txt(events: list[dict], articles: list | None = None) -> str:
     lines = [
         f"# {SITE_NAME}",
         "",
-        "> Афиша Новосибирска на ближайшие выходные: выставки, лекции, концерты, "
+        f"> Афиша Новосибирска на {'новогодние каникулы' if CURRENT_WINDOW.is_holidays else 'ближайшие выходные'}: выставки, лекции, концерты, "
         "прогулки. События собраны из открытых афиш музеев, библиотек и культурных "
         "центров, каталог пересобирается каждую неделю.",
         "",
         f"- Город: Новосибирск, Россия",
-        f"- Период: суббота и воскресенье текущей недели",
+        f"- Период: {weekend_label(False)}",
         f"- Событий в каталоге сейчас: {len(events)}",
         "- Язык: русский",
         "- Обновление: раз в неделю",
@@ -937,7 +917,7 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
   </div>
   {controls}
   <p class="weekend-over" data-weekend-over hidden>
-    <strong>Эти выходные закончились.</strong> Пока показываем прошедшее.
+    <strong>{'Каникулы закончились.' if CURRENT_WINDOW.is_holidays else 'Эти выходные закончились.'}</strong> Пока показываем прошедшее.
   </p>
 
 {sr_heading}  <div class="grid">{cards}</div>
@@ -947,7 +927,7 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
     <button class="chip" data-past-toggle aria-pressed="false"></button>
   </p>
 
-  <p class="empty">По этим фильтрам на выходные ничего нет.
+  <p class="empty">По этим фильтрам на выбранные дни ничего нет.
     <button class="chip" data-reset>Сбросить фильтры</button>
   </p>
   </main>
@@ -981,7 +961,10 @@ def header_html() -> str:
 
 
 def weekend_label(with_year: bool = False) -> str:
-    sat, sun = CURRENT_WEEKEND
+    window = CURRENT_WINDOW
+    if window.kind == "holidays":
+        return f"{window.label} {window.end.year}" if with_year else window.label
+    sat, sun = window.start, window.end
     if sat.month == sun.month:
         label = f"{sat.day}–{sun.day} {MONTHS[sun.month - 1]}"
     else:
@@ -1066,10 +1049,10 @@ def article_live_block(article, events: list[dict]) -> str:
     )
     slug = filter_slug(key)
     more = (f'<a href="/{slug}/">Все события подборки</a>' if slug
-            else '<a href="/">Все события на выходные</a>')
+            else '<a href="/">Все события</a>')
     return (
         '<section class="article__live">'
-        "<h2>Что идёт на этих выходных</h2>"
+        f"<h2>{'Что идёт на новогодних каникулах' if CURRENT_WINDOW.is_holidays else 'Что идёт на этих выходных'}</h2>"
         f"<ul>{items}</ul>"
         f"<p>{more}</p>"
         "</section>"
@@ -1223,8 +1206,9 @@ def statyi_index_html(articles: list) -> str:
 
 def build(rows: list[dict], out: Path, today: date, base: str = "",
           closures: ClosureStore | None = None) -> None:
-    global CURRENT_WEEKEND, ARTICLES
-    CURRENT_WEEKEND = weekend_of(today)
+    global CURRENT_WINDOW, CURRENT_TODAY, ARTICLES
+    CURRENT_WINDOW = date_rules.issue_window(today)
+    CURRENT_TODAY = today
     ARTICLES = articles_store.load_articles(ROOT / "content" / "articles")
     # Даты выходных в статьях не пишем руками: в тексте стоят {weekend} и
     # {weekend_year}, подставляются при сборке. Иначе статья про «эти выходные»
@@ -1234,11 +1218,10 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
         article.h1 = fill_weekend(article.h1)
         article.description = fill_weekend(article.description)
         article.body = fill_weekend(article.body)
-    sat, sun = CURRENT_WEEKEND
     release = now_nsk()
     base = base.rstrip("/")
 
-    events = [e for e in events_from_rows(rows) if on_weekend(e, sat, sun)]
+    events = [e for e in events_from_rows(rows) if on_issue(e, CURRENT_WINDOW, today)]
 
     # Расписание площадки знает не каждый источник: у музея строка-первоисточник
     # приходит с open_days, а карточка агрегатора — без них. Иначе событие
@@ -1257,21 +1240,21 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
     kept: list[dict] = []
     dropped = 0
     for ev in events:
-        days = days_of(ev, sat, sun)
+        days = days_of(ev, CURRENT_WINDOW)
 
         # Площадка может работать не каждый день недели: музей с выходным в
         # воскресенье остаётся только в субботу, а закрытый в оба выходных
         # дня в каталог не попадает вовсе.
         allowed = open_weekdays(ev)
         if allowed is not None:
-            days = [d for d in days if (sat if d == "sat" else sun).weekday() in allowed]
+            days = [d for d in days if d.weekday() in allowed]
 
         if closures is not None:
             days = [d for d in days
-                    if not closures.is_closed(ev.get("venue", ""), sat if d == "sat" else sun)]
-        ev["days"] = days
+                    if not closures.is_closed(ev.get("venue", ""), d)]
+        ev["days"] = [d.isoformat() for d in days]
         if days:
-            ev["starts_at"], ev["ends_at"] = event_bounds(ev, sat, sun)
+            ev["starts_at"], ev["ends_at"] = event_bounds(ev, CURRENT_WINDOW)
             kept.append(ev)
         else:
             dropped += 1
@@ -1280,7 +1263,7 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
     events = kept
     events.sort(key=sort_key)
     if not events:
-        print("[!] На выбранные выходные нет событий — проверьте даты в таблице")
+        print("[!] На выбранный период нет событий — проверьте даты в таблице")
 
     if out.exists():
         shutil.rmtree(out)
@@ -1320,15 +1303,21 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(local(content), encoding="utf-8")
 
+    holiday = CURRENT_WINDOW.is_holidays
     write("index.html", page_html(
-        title=f"Куда пойти на выходных в Новосибирске — {weekend_label(with_year=True)}",
-        description="Афиша Новосибирска на субботу и воскресенье: выставки, лекции, концерты "
-                    "и прогулки. Адреса, ссылки на организаторов, есть бесплатные и для детей.",
+        title=(f"Куда пойти на новогодних каникулах в Новосибирске — {weekend_label(with_year=True)}"
+               if holiday else
+               f"Куда пойти на выходных в Новосибирске — {weekend_label(with_year=True)}"),
+        description=("Афиша Новосибирска на новогодних каникулах с 31 декабря по 10 января: выставки, лекции, концерты "
+                     "и прогулки. Адреса, ссылки на организаторов, есть бесплатные и для детей."
+                     if holiday else
+                     "Афиша Новосибирска на субботу и воскресенье: выставки, лекции, концерты "
+                     "и прогулки. Адреса, ссылки на организаторов, есть бесплатные и для детей."),
         lead="Анонсы выставок, лекций, концертов и прогулок. Каждое событие ведёт на источник — там актуальная информация о мероприятии.",
         events=events, all_events=events, path="",
-        # Дату выходных показывает шапка: в заголовке она стояла второй раз
+        # Дату выпуска показывает шапка: в заголовке она стояла второй раз
         # и на телефоне занимала строку, которую заголовок не возвращает.
-        h1="Куда пойти на выходных",
+        h1="Куда пойти на новогодних каникулах" if holiday else "Куда пойти на выходных",
         release=release,
     ))
 
@@ -1411,7 +1400,7 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
     (out / "llms.txt").write_text(llms_txt(events, ARTICLES), encoding="utf-8")
 
     pages_count = 7 + (len(ARTICLES) + 1 if ARTICLES else 0)
-    print(f"[+] Готово: {out} — страниц {pages_count}, событий на выходные {len(events)}")
+    print(f"[+] Готово: {out} — страниц {pages_count}, событий {len(events)}")
     if base:
         print(f"[+] Это версия для публикации: заливать содержимое {out} "
               f"в репозиторий (адрес {SITE_URL}/)")
@@ -1766,31 +1755,41 @@ chips.forEach(chip => {
   }
 });
 
-// день выходных: пусто — оба дня, иначе 'sat' или 'sun'
-let day = ['sat', 'sun'].includes(params.get('day')) ? params.get('day') : '';
-
-// В воскресенье субботние события уже прошли: кнопку «Суббота» убираем и
-// показываем только воскресенье. День считаем по Новосибирску, а не по часам
-// посетителя: страница собрана одна для всех, и часовой пояс у людей разный.
-function isSundayInNovosibirsk(){
+// День выпуска: пусто — все дни, 'near' — сегодня и завтра, иначе ISO-дата.
+let day = params.get('day') || '';
+function nskDateIso(offset = 0){
   try {
-    const weekday = new Intl.DateTimeFormat('en-GB', {
+    const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Novosibirsk',
-      weekday: 'short',
-    }).format(new Date());
-    return weekday === 'Sun';
+      year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date(Date.now() + offset * 86400000));
+    const values = {};
+    parts.forEach(part => { values[part.type] = part.value; });
+    return values.year + '-' + values.month + '-' + values.day;
   } catch (e) {
-    return false;
+    const d = new Date(Date.now() + offset * 86400000);
+    return d.toISOString().slice(0, 10);
   }
 }
-if (isSundayInNovosibirsk()){
-  const satChip = dayChips.find(chip => chip.dataset.day === 'sat');
-  if (satChip) satChip.hidden = true;
-  // Суббота прошла, значит и «Оба дня» обещало бы больше, чем есть.
-  const allChip = dayChips.find(chip => chip.dataset.day === 'all');
+const todayIso = nskDateIso(0);
+const tomorrowIso = nskDateIso(1);
+const dateChips = dayChips.filter(chip => chip.dataset.date);
+const windowDates = dateChips.map(chip => chip.dataset.date).sort();
+const windowStart = windowDates[0] || '';
+const windowEnd = windowDates.length ? windowDates[windowDates.length - 1] : '';
+const nearChip = dayChips.find(chip => chip.dataset.day === 'near');
+const allChip = dayChips.find(chip => chip.dataset.day === 'all');
+if (day && day !== 'near' && !dateChips.some(chip => chip.dataset.day === day)) day = '';
+// Прошедшие дни не показываем в полосе дней.
+dateChips.forEach(chip => { if (chip.dataset.date < todayIso) chip.hidden = true; });
+if (nearChip){
+  const duringHolidays = Boolean(windowStart && windowEnd && todayIso >= windowStart && todayIso <= windowEnd);
+  nearChip.hidden = !duringHolidays;
+  if (duringHolidays && !day) day = 'near';
+} else if (windowStart && todayIso > windowStart){
+  // Обычные выходные в воскресенье: суббота уже прошла.
   if (allChip) allChip.hidden = true;
-  // В воскресенье субботние события уже прошли: показываем воскресенье.
-  if (!day) day = 'sun';
+  if (!day && todayIso <= windowEnd) day = todayIso;
   if (controlsEl) controlsEl.dataset.sunday = 'true';
 }
 function syncDayChips(){
@@ -1881,7 +1880,11 @@ function apply(animate){
       || districtNames.includes(card.dataset.district || '');
     const okArea = !areas.length || areas.includes(card.dataset.geo || '');
     const okZone = okDistrict && okArea;
-    const okDay = !day || (card.dataset.days || '').split(' ').includes(day);
+    const cardDays = (card.dataset.days || '').split(' ').filter(Boolean);
+    const okDay = !day
+      || (day === 'near'
+          ? (cardDays.includes(todayIso) || cardDays.includes(tomorrowIso))
+          : cardDays.includes(day));
     const matches = okFlags && okZone && okDay;
     const gone = matches && isPast(card);
     if (gone) past++;
@@ -1941,12 +1944,12 @@ dayChips.forEach(chip => chip.addEventListener('click', () => {
   if (value === 'all'){
     day = '';
   } else {
-    // Повторное нажатие на выбранный день возвращает «Оба дня».
+    // Повторное нажатие на выбранный день возвращает «Все дни».
     day = day === value ? '' : value;
   }
   syncDayChips();
   apply(true);
-  track('day', day || 'both');
+  track('day', day || 'all');
 }));
 
 // Выбор места: чекбоксы в раскрывающемся списке. Район города и населённый
@@ -2038,8 +2041,9 @@ if (article) {
 
 document.querySelectorAll('[data-reset]').forEach(btn => btn.addEventListener('click', () => {
   active.clear();
-  // В воскресенье «оба дня» уже не имеет смысла: суббота прошла.
-  day = controlsEl && controlsEl.dataset.sunday === 'true' ? 'sun' : '';
+  // В праздники возвращаем «сегодня и завтра», в воскресенье — воскресенье.
+  if (nearChip && !nearChip.hidden) day = 'near';
+  else day = controlsEl && controlsEl.dataset.sunday === 'true' ? 'sun' : '';
   showPast = false;
   chips.forEach(chip => chip.removeAttribute('aria-current'));
   syncDayChips();
@@ -2105,7 +2109,8 @@ PLACEHOLDER_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="640" height=
 </svg>
 """
 
-CURRENT_WEEKEND = weekend_of(date.today())
+CURRENT_WINDOW = date_rules.issue_window(date.today())
+CURRENT_TODAY = date.today()
 
 # Статьи загружаются в build(); здесь — заглушка, чтобы page_html и подвал
 # могли проверить наличие раздела до первой сборки.
@@ -2135,7 +2140,10 @@ def main(argv=None) -> int:
         SITE_URL = args.site_url.rstrip("/")
 
     today = date.fromisoformat(args.date) if args.date else date.today()
-    print(f"[i] Сборка на {today:%d.%m.%Y}, выходные {weekend_of(today)[0]:%d.%m}–{weekend_of(today)[1]:%d.%m}")
+    window = date_rules.issue_window(today)
+    print(f"[i] Сборка на {today:%d.%m.%Y}, период выпуска "
+          f"{window.start:%d.%m}–{window.end:%d.%m}"
+          + (" (праздники)" if window.is_holidays else ""))
 
     rows: list[dict] | None = None
 
