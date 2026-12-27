@@ -81,8 +81,8 @@ def _title(date_text: str, link_text: str) -> str:
 def _parse_schedule(html_doc: str, today: date) -> tuple[list[dict], bs4.BeautifulSoup]:
     soup = bs4.BeautifulSoup(html_doc, "html.parser")
     links, _ = selectors.pick_all(soup, _SHOW_SELECTORS, label="расписание показов")
-    sat, sun = dates.weekend(today)
-    target = {sat, sun}
+    window = dates.issue_window(today)
+    target = set(window.days)
     events: list[dict] = []
     seen: set[str] = set()
 

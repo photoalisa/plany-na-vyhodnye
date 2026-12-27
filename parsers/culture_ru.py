@@ -54,8 +54,8 @@ NSK_PREFIX = "Новосибирская обл"
 
 
 def _weekend_dates() -> tuple[str, str]:
-    sat, sun = dts.weekend()
-    return sat.isoformat(), sun.isoformat()
+    window = dts.issue_window()
+    return window.start.isoformat(), window.end.isoformat()
 
 
 def _payload(html: str) -> dict | None:
@@ -233,7 +233,7 @@ def _detail(page, item: dict, sat: str, sun: str) -> dict | None:
     seances = [
         s for s in (ev.get("seances") or [])
         if s.get("placeId") in place_ids
-        and str(s.get("localeStartDate", ""))[:10] in (sat, sun)
+        and sat <= str(s.get("localeStartDate", ""))[:10] <= sun
     ]
 
     place = places[0] if places else {}

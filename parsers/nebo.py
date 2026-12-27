@@ -44,8 +44,7 @@ def fetch() -> list[dict]:
     cards = soup.select("#afisha_items .afisha_item") or soup.select(".afisha_item")
     print(f"  карточек: {len(cards)}")
 
-    sat, sun = dates.weekend()
-    window = {sat.isoformat(), sun.isoformat()}
+    window = {d.isoformat() for d in dates.issue_window().days}
     events: list[dict] = []
     seen: set[str] = set()
 

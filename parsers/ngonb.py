@@ -167,10 +167,10 @@ def _date_text(card: bs4.element.Tag) -> str:
 
 def _beyond_weekend(cards: list, today) -> bool:
     """На странице уже пошли даты после выходных — листать дальше незачем."""
-    _, sunday = dates.weekend(today)
+    window = dates.issue_window(today)
     for card in cards:
         period = dates.parse_period(_date_text(card), today)
-        if period.start and period.start > sunday:
+        if period.start and period.start > window.end:
             return True
     return False
 

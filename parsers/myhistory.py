@@ -95,7 +95,7 @@ def _events(today: date) -> list[dict]:
     if not html:
         return []
     soup = bs4.BeautifulSoup(html, "html.parser")
-    sat, sun = dates.weekend(today)
+    window = dates.issue_window(today)
     events = []
     for item in soup.select("a.afisha-item"):
         href = (item.get("href") or "").strip()
@@ -109,7 +109,7 @@ def _events(today: date) -> list[dict]:
         if not start:
             continue
         end = end or start
-        if start > sun or end < sat:
+        if start > window.end or end < window.start:
             continue
         events.append({
             "source": "Моя история",
