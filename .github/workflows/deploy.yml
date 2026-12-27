@@ -72,8 +72,8 @@ jobs:
 
       - name: Проверка, что события на месте
         run: |
-          count=$(grep -oP 'событий на выходные \K\d+' build.log | tail -1 || echo 0)
-          echo "Событий на выходные: ${count}"
+          count=$(grep -oP 'событий \K\d+' build.log | tail -1 || echo 0)
+          echo "Событий в выпуске: ${count}"
           if [ "${count:-0}" -lt 20 ]; then
             echo "::error::Событий меньше 20 — публикацию останавливаю, чтобы не выложить пустой каталог"
             exit 1
