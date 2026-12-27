@@ -153,9 +153,10 @@ def collect(sources, today: date | None = None, check_images: bool = True,
     """Запускает источники параллельно и возвращает готовые к записи события."""
     today = today or date.today()
     hidden = hidden or set()
-    sat, sun = dates.weekend(today)
-    print(f"[i] Сегодня {today:%d.%m.%Y}, целевые выходные: "
-          f"{sat:%d.%m}–{sun:%d.%m}")
+    window = dates.issue_window(today)
+    print(f"[i] Сегодня {today:%d.%m.%Y}, период выпуска: "
+          f"{window.start:%d.%m}–{window.end:%d.%m}"
+          + (" (праздники)" if window.is_holidays else ""))
 
     # 1. источники параллельно
     results = http.parallel(

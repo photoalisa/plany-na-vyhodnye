@@ -78,6 +78,58 @@ _WEEKDAYS = {
 }
 
 
+@dataclass(frozen=True)
+class IssueWindow:
+    """Период, на который собирается и публикуется выпуск.
+
+    Обычно это суббота и воскресенье, но на длинных выходных — весь период
+    (например, 31 декабря — 10 января). Все потребители дат должны спрашивать
+    окно здесь, а не считать «выходные» самостоятельно.
+    """
+
+    start: date
+    end: date
+    kind: str = "weekend"       # weekend | holidays
+    label: str = ""
+    slug: str = ""
+
+    @property
+    def days(self) -> list[date]:
+        return [self.start + timedelta(days=i)
+                for i in range((self.end - self.start).days + 1)]
+
+    @property
+    def is_holidays(self) -> bool:
+        return self.kind == "holidays"
+
+    def contains(self, day: date) -> bool:
+        return self.start <= day <= self.end
+
+
+@dataclass(frozen=True)
+class HolidayIssue:
+    visible_from: date
+    start: date
+    end: date
+    label: str
+    slug: str = ""
+
+
+# Праздничные выпуски. Виден с visible_from, чтобы успеть собрать и проверить
+# афишу до первого выходного; после end автоматически возвращаются обычные
+# выходные. 31.12.2026 — выходной по переносу с 3 января 2027 года
+# (постановление Правительства РФ от 17.09.2026 № 1187).
+HOLIDAY_ISSUES = (
+    HolidayIssue(
+        visible_from=date(2026, 12, 28),
+        start=date(2026, 12, 31),
+        end=date(2027, 1, 10),
+        label="31 декабря — 10 января",
+        slug="yankarskie-kanikuly-2027",
+    ),
+)
+
+
 @dataclass
 class Period:
     start: date | None = None
@@ -93,8 +145,9 @@ class Period:
             return False
         return bool(end and end < today)
 
-    def is_relevant(self, today: date | None = None) -> bool:
-        """Пересекается ли период с ближайшими выходными (и не в прошлом)."""
+    def is_relevant(self, today: date | None = None,
+                    window: IssueWindow | None = None) -> bool:
+        """Пересекается ли период с окном текущего выпуска (и не в прошлом)."""
         today = today or date.today()
         if self.kind == "permanent":
             return True
@@ -104,9 +157,9 @@ class Period:
             return False
         if end < today:
             return False
-        sat, sun = weekend(today)
-        window_start = max(sat, today)
-        return start <= sun and end >= window_start
+        window = window or issue_window(today)
+        window_start = max(window.start, today)
+        return start <= window.end and end >= window_start
 
     @property
     def start_iso(self) -> str:
@@ -128,6 +181,22 @@ def weekend(today: date | None = None) -> tuple[date, date]:
     else:
         sat = today + timedelta(days=5 - wd)
     return sat, sat + timedelta(days=1)
+
+
+def issue_window(today: date | None = None) -> IssueWindow:
+    """Окно текущего выпуска: праздничный период или обычные выходные."""
+    today = today or date.today()
+    for holiday in HOLIDAY_ISSUES:
+        if holiday.visible_from <= today <= holiday.end:
+            return IssueWindow(
+                start=holiday.start,
+                end=holiday.end,
+                kind="holidays",
+                label=holiday.label,
+                slug=holiday.slug,
+            )
+    sat, sun = weekend(today)
+    return IssueWindow(start=sat, end=sun, kind="weekend")
 
 
 def _month_from_word(word: str) -> int | None:
