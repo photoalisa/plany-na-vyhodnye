@@ -73,6 +73,23 @@ FALLBACK_CSV = Path("out/nsk_weekend.csv")
 # соцсетей и всё, что положат сюда вручную.
 STATIC_DIR = ROOT / "static"
 
+
+def og_image_name() -> str:
+    """Имя файла превью для текущего выпуска.
+
+    Адрес картинки меняется вместе с выпуском, чтобы Telegram и другие
+    соцсети не брали старую картинку из кэша по постоянному /og.png.
+    """
+    window = CURRENT_WINDOW
+    if window.slug:
+        return f"og-{window.slug}.png"
+    return f"og-{window.start.isoformat()}.png"
+
+
+def og_image_url() -> str:
+    return f"{SITE_URL}/{og_image_name()}"
+
+
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня",
           "июля", "августа", "сентября", "октября", "ноября", "декабря"]
 MONTHS_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
@@ -887,7 +904,7 @@ def page_html(*, title: str, description: str, lead: str, events: list[dict],
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(description)}">
 <meta property="og:url" content="{esc(canonical_url)}">
-<meta property="og:image" content="{SITE_URL}/og.png">
+<meta property="og:image" content="{esc(og_image_url())}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="ru_RU">
@@ -1071,7 +1088,7 @@ def article_json_ld(article) -> str:
         "inLanguage": "ru-RU",
         "author": {"@type": "Person", "name": "Алиса Спиридонова"},
         "publisher": {"@type": "Organization", "name": SITE_NAME, "url": f"{SITE_URL}/"},
-        "image": f"{SITE_URL}/og.png",
+        "image": og_image_url(),
         "mainEntityOfPage": {"@type": "WebPage", "@id": url},
     }
     crumbs = {
@@ -1116,7 +1133,7 @@ def article_page_html(article, events: list[dict], others: list) -> str:
 <meta property="og:title" content="{esc(article.title)}">
 <meta property="og:description" content="{esc(article.description)}">
 <meta property="og:url" content="{esc(url)}">
-<meta property="og:image" content="{SITE_URL}/og.png">
+<meta property="og:image" content="{esc(og_image_url())}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="ru_RU">
@@ -1174,7 +1191,7 @@ def statyi_index_html(articles: list) -> str:
 <meta property="og:site_name" content="{esc(SITE_NAME)}">
 <meta property="og:title" content="Статьи — {esc(SITE_NAME)}">
 <meta property="og:url" content="{SITE_URL}/statyi/">
-<meta property="og:image" content="{SITE_URL}/og.png">
+<meta property="og:image" content="{esc(og_image_url())}">
 <meta name="theme-color" content="#FBFAF7">
 <link rel="stylesheet" href="/assets/style.css?v={BUILD_VERSION}">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
@@ -1297,6 +1314,10 @@ def build(rows: list[dict], out: Path, today: date, base: str = "",
                 target = out / extra.relative_to(STATIC_DIR)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(extra.read_bytes())
+
+    og_src = out / "og.png"
+    if og_src.exists():
+        shutil.copyfile(og_src, out / og_image_name())
 
     def write(rel: str, content: str) -> None:
         path = out / rel
