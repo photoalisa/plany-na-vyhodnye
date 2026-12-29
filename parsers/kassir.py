@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import bs4
@@ -40,6 +41,69 @@ _BY_PATH = (
 
 _RE_PRICE = re.compile(r"(\d[\d\s]{2,6})\s*₽")
 
+# Адреса на Kassir.ru встречаются в двух порядках (ул. Ленина, 10а и
+# Красный проспект, 167) и часто с запятой перед номером дома. Прежний
+# шаблон требовал номер в той же части строки без запятой, поэтому адреса
+# баров не разбирались.
+_ADDRESS_RE = re.compile(
+    r"(?:(?:ул\.?|улица|пр-кт|пр-т|проспект|площадь|пл\.|наб\.|переулок|пер\.)"
+    r"\s*[^,;]{2,40}"
+    r"|[А-ЯЁA-Z][^,;\d]{2,40}\s+(?:ул\.?|улица|пр-кт|пр-т|проспект|площадь|пл\.|наб\.|переулок|пер\.))"
+    r",?\s*(?:д\.\s*)?\d+[а-яA-Za-z]?(?:/\d+)?",
+    re.I,
+)
+
+
+def _find_address(value: str) -> str:
+    """Находит улицу с номером дома в строке или адресном JSON."""
+    match = _ADDRESS_RE.search(value or "")
+    if not match:
+        return ""
+    address = text.clean(match.group(0))
+    return re.sub(r"^ул\s+", "ул. ", address, flags=re.I)
+
+
+def _iter_addresses(node):
+    """Достаёт значения address из JSON-LD вложенной структуры."""
+    if isinstance(node, dict):
+        address = node.get("address")
+        if isinstance(address, str):
+            yield address
+        elif isinstance(address, dict):
+            street = address.get("streetAddress") or ""
+            locality = address.get("addressLocality") or ""
+            yield f"{locality}, {street}".strip(", ")
+        for child in node.values():
+            yield from _iter_addresses(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _iter_addresses(child)
+
+
+def _page_address(soup: bs4.BeautifulSoup) -> str:
+    """Адрес площадки из JSON-LD, иначе из видимого текста страницы."""
+    for script in soup.find_all("script", type="application/ld+json"):
+        raw = script.string or script.get_text()
+        if not raw.strip():
+            continue
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        for candidate in _iter_addresses(data):
+            address = _find_address(candidate)
+            if address:
+                return address
+
+    for raw in soup.find_all(string=True):
+        candidate = text.clean(str(raw))
+        if not candidate or len(candidate) > 120:
+            continue
+        address = _find_address(candidate)
+        if address:
+            return address
+    return ""
+
 
 def _category(href: str, fallback: str) -> str:
     for marker, value in _BY_PATH:
@@ -60,14 +124,7 @@ def _detail(url: str) -> tuple[str, str, str]:
     if og and og.get("content"):
         image = og["content"]
 
-    address = ""
-    street = re.compile(r"(?:ул\.|улица|проспект|пр-т|площадь|наб\.)[^,.]{2,40}?\d+[а-я]?", re.I)
-    for raw in soup.find_all(string=street):
-        candidate = text.clean(str(raw))
-        match = street.search(candidate)
-        if match and 8 <= len(candidate) <= 90:
-            address = text.clean(match.group(0))
-            break
+    address = _page_address(soup)
 
     # Описание события: первый содержательный абзац. Метатег не годится,
     # там шаблон билетного оператора с датой и названием.
@@ -97,6 +154,7 @@ def fetch() -> list[dict]:
         if not html:
             continue
         soup = bs4.BeautifulSoup(html, "html.parser")
+        venue_address = _page_address(soup)
 
         for card in _cards(soup):
             link = card.select_one("a[href]")
@@ -135,7 +193,7 @@ def fetch() -> list[dict]:
                 "source_url": url,
                 "text_raw": desc or f"{title} — {venue}. Билеты на KASSIR.RU.",
                 "venue": venue,
-                "address": address,
+                "address": address or venue_address,
                 "category": _category(href, fallback_category),
                 "price_text": price,
                 "image_url": image,
