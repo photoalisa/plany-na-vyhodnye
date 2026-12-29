@@ -54,6 +54,14 @@ def _norm(value: str) -> str:
     return value.strip(" .,;:—-")
 
 
+_VENUE_TOKEN_RE = re.compile(r"[a-zа-я0-9]+(?:-[a-zа-я0-9]+)*")
+
+
+def _venue_tokens(value: str) -> list[str]:
+    """Слова названия; дефис внутри слова не даёт ложных совпадений."""
+    return _VENUE_TOKEN_RE.findall(_norm(value))
+
+
 def parse_weekday(value: str) -> int | None:
     """«вс», «воскресенье», «sun» или число 0–6 → номер дня недели."""
     key = (value or "").strip().lower().replace("ё", "е")
@@ -177,7 +185,16 @@ class ClosureStore:
 
     @staticmethod
     def _same(closed_venue: str, target: str) -> bool:
-        return closed_venue in target or target in closed_venue
+        closed_tokens = _venue_tokens(closed_venue)
+        target_tokens = _venue_tokens(target)
+        if not closed_tokens or not target_tokens:
+            return False
+        short, long = ((closed_tokens, target_tokens)
+                       if len(closed_tokens) <= len(target_tokens)
+                       else (target_tokens, closed_tokens))
+        width = len(short)
+        return any(long[i:i + width] == short
+                   for i in range(len(long) - width + 1))
 
     # ------------------------------------------------------------------ запись
     def add(self, venue: str, when: str, note: str = "") -> bool:
