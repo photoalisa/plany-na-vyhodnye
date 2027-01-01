@@ -49,7 +49,9 @@ def _date_raw(start: datetime, end: datetime | None) -> str:
     """«5 декабря 2026, 18:00» — в том виде, который разбирает common.dates."""
     raw = f"{start.day} {MONTHS[start.month - 1]} {start.year}, {start:%H:%M}"
     if end and end.date() != start.date():
-        raw += f" — до {end.day} {MONTHS[end.month - 1]}"
+        # Год у конца диапазона обязателен: без него прошедшее событие,
+        # разобранное позже, получает дату окончания в следующем году.
+        raw += f" — до {end.day} {MONTHS[end.month - 1]} {end.year}"
     return raw
 
 
