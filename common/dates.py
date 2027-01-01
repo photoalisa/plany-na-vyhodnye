@@ -257,7 +257,16 @@ def _year_for_range(
     today: date,
 ) -> tuple[date | None, date | None]:
     start = _mk(d1, m1, y1 or today.year)
-    end = _mk(d2, m2, y2 or today.year)
+    if y2:
+        end = _mk(d2, m2, y2)
+    elif y1 and start:
+        # Если год начала указан явно, а у конца диапазона его нет, год конца
+        # берём от начала, а не от сегодняшней даты. Иначе прошедшее событие
+        # «25 ноября 2026 — до 28 ноября», разобранное в январе 2027 года,
+        # получает date_end=2027-11-28 и остаётся в каталоге ещё на год.
+        end = _mk(d2, m2, start.year)
+    else:
+        end = _mk(d2, m2, today.year)
     if start and end and end < start:
         end = _mk(d2, m2, end.year + 1)
     return start, end
